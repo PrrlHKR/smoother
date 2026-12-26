@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Lifted, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
-use crate::ui::Role;
+use crate::ui::{Ctx, Role};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
@@ -46,6 +46,15 @@ pub enum Grab {
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
+/// How far a point is from an edge.
+fn away(ctx: Ctx, e: Edge, x: f32, y: f32) -> f32 {
+    match e {
+        Edge::Bottom => ctx.h - y,
+        Edge::Top => y,
+        Edge::Left => x,
+        Edge::Right => ctx.w - x,
+    }
+}
 /// How far from its edge an island comes off it.
 const PULLED: f32 = 110.0;
 const TAKE_DRAG: f32 = 6.0;
@@ -96,8 +105,8 @@ impl App {
             return;
         }
         let s = &mut self.screens[n];
-        let (x, low) = (s.point(self.last.0 - s.m.x, 0).0, self.last.1 - s.m.y > s.m.h / 2);
-        s.touched(self.motion, x, low);
+        let at = s.point(self.last.0 - s.m.x, self.last.1 - s.m.y);
+        s.touched(self.motion, at);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -139,7 +148,7 @@ impl App {
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
-                        self.drag_app(n, x);
+                        self.drag_app(n, x, y);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
                         let i = *i;
@@ -153,7 +162,7 @@ impl App {
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
-                        let home = self.screens[n].nest(&self.st).unwrap_or_default();
+                        let home = self.screens[n].nest().unwrap_or_default();
                         self.feel(n, Slot::Pop, place, None);
                         self.close(false);
                         self.point(n, None);
@@ -174,7 +183,7 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
             }
-            Grab::App(..) => self.drag_app(n, x),
+            Grab::App(..) => self.drag_app(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x, y);
@@ -231,8 +240,8 @@ impl App {
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
-            if let (true, Some((x, _))) = (over_apps, at) {
-                self.screens[n].lens_to(x);
+            if let (true, Some(at)) = (over_apps, at) {
+                self.screens[n].lens_to(&self.st, at);
             }
             return;
         }
@@ -245,7 +254,7 @@ impl App {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
                 if slot == Slot::Bar(Island::Apps) {
-                    self.screens[k].magnify(None, self.motion);
+                    self.screens[k].magnify(&self.st, None, self.motion);
                 }
             }
         }
@@ -255,7 +264,7 @@ impl App {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(at.map(|a| a.0), self.motion);
+                self.screens[n].magnify(&self.st, at, self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -684,17 +693,19 @@ impl App {
         }
     }
 
-    fn drag_app(&mut self, n: usize, x: f32) {
+    fn drag_app(&mut self, n: usize, x: f32, y: f32) {
+        let upright = self.st.cfg.bar.edge_of(Island::Apps).upright();
+        let x = if upright { y } else { x };
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
             s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+            s.page.carry(&id, x - if upright { s.rect.y } else { s.rect.x }, scale, upright)
         });
         // The others make room.
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
-        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
+        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, if upright { p.r.cy() + s.rect.y } else { p.r.cx() + s.rect.x }))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
         if to != from {
@@ -714,12 +725,12 @@ impl App {
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32) {
-        let (h, edge) = (self.screens[n].ctx.h, self.st.cfg.bar.edge_of(i));
-        let out = if edge == Edge::Bottom { h - y } else { y } > PULLED;
+        let (ctx, edge) = (self.screens[n].ctx, self.st.cfg.bar.edge_of(i));
+        let out = away(ctx, edge, x, y) > PULLED;
         self.shown.held = Some(Lifted { island: i, x, y, out });
         self.dirty |= topic::VIEW;
         if !out {
-            self.sort_island(n, i, x, edge);
+            self.sort_island(n, i, if edge.upright() { y } else { x }, edge);
         }
     }
     /// Let go of an island: pulled off its edge, or in a bar with several groups, it gets a place of its own.
@@ -733,22 +744,25 @@ impl App {
         let ctx = self.screens[n].ctx;
         let edge = match bar.edge_of(i) {
             e if !l.out => e,
-            _ if l.y > ctx.h / 2.0 => Edge::Bottom,
-            _ => Edge::Top,
+            _ => Edge::ALL.iter().copied().min_by(|a, b| away(ctx, *a, l.x, l.y).total_cmp(&away(ctx, *b, l.x, l.y))).unwrap_or_default(),
         };
+        let upright = edge.upright();
+        let (at, long) = if upright { (l.y, ctx.h) } else { (l.x, ctx.w) };
+        let span = |r: Rect| if upright { (r.y, r.bottom()) } else { (r.x, r.right()) };
         // Next to others it joins them, on its own the part of the edge counts.
         let near = |b: &(Island, crate::surface::Surface)| {
-            let half = self.screens[n].surface(Slot::Bar(i)).map_or(0.0, |s| s.rect.w / 2.0);
-            (b.1.rect.x - l.x - half).max(l.x - half - b.1.rect.right())
+            let half = self.screens[n].surface(Slot::Bar(i)).map_or(0.0, |s| s.rect.w.min(s.rect.h) / 2.0);
+            let (from, to) = span(b.1.rect);
+            (from - at - half).max(at - half - to)
         };
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge).map(|b| (near(b), b.0)).min_by(|a, b| a.0.total_cmp(&b.0));
         let along = match next {
             Some((d, o)) if d < 40.0 && (bar.split() || bar.align != Align::Spread) => bar.along(o),
-            _ if l.x < ctx.w / 3.0 => Align::Left,
-            _ if l.x > ctx.w * 2.0 / 3.0 => Align::Right,
+            _ if at < long / 3.0 => Align::Left,
+            _ if at > long * 2.0 / 3.0 => Align::Right,
             _ => Align::Center,
         };
-        self.sort_island(n, i, l.x, edge);
+        self.sort_island(n, i, at, edge);
         self.set(|c| {
             c.bar.spots.insert(i, Spot::new(edge, along));
             // Back where it would be anyway.
@@ -758,9 +772,10 @@ impl App {
         });
     }
     fn sort_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
-        // The first island to the right of the pointer comes after it.
+        // The first island to the right of the pointer, or below it, comes after it.
         let bar = &self.st.cfg.bar;
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let middle = |r: Rect| if edge.upright() { r.cy() } else { r.cx() };
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

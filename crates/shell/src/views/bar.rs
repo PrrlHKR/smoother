@@ -31,24 +31,35 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
-/// Lays things out from left to right. Without a painter it only measures.
+/// How wide a column of islands is.
+pub const COLUMN: f32 = 56.0;
+
+/// Lays things out from left to right, or from the top down when `tall`. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
     sh: &'u Shared,
     c: Palette,
+    /// How far it has come.
     x: f32,
+    /// Across.
     h: f32,
+    tall: bool,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
-        let r = rect(self.x, 0.0, w, self.h);
+        self.cell(w, w, f);
+    }
+    /// The same, `h` high in a column. In a row it is as high as the island.
+    fn cell(&mut self, w: f32, h: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
+        let r = if self.tall { rect((self.h - w) / 2.0, self.x, w, h) } else { rect(self.x, 0.0, w, self.h) };
         if let Some(ui) = &mut self.ui {
             f(ui, r);
         }
-        self.x += w;
+        self.x += if self.tall { h } else { w };
     }
     fn gap(&mut self, w: f32) {
-        self.x += w;
+        // Lines are closer to each other than words.
+        self.x += if self.tall { (w * 0.55).round() } else { w };
     }
     fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
@@ -56,6 +67,12 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
+        if self.tall {
+            // What is too wide for the column gets smaller, down to what can still be read.
+            let room = self.h - 6.0;
+            let size = (size * (room / w).min(1.0)).max(9.0);
+            return self.cell(room, (size * 1.4).ceil(), |ui, r| ui.center(s, r, size, weight, col));
+        }
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
@@ -63,10 +80,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
-/// How the apps are shown. A shelf needs something to stand on, so at the top of the screen it is the flat one.
+/// How the apps are shown. A shelf needs something to stand on, so elsewhere than at the bottom it is the flat one.
 pub fn dock(st: &State) -> Dock {
     match st.cfg.bar.dock {
-        Dock::Shelf if st.cfg.bar.edge_of(Island::Apps) == Edge::Top => Dock::Modern,
+        Dock::Shelf if st.cfg.bar.edge_of(Island::Apps) != Edge::Bottom => Dock::Modern,
         d => d,
     }
 }
@@ -105,13 +122,31 @@ pub fn reach(st: &State) -> f32 {
     }
 }
 
+/// Whether an island stands in a column. What only comes up for a moment and is mostly words lies there as well.
+pub fn tall(st: &State, i: Island) -> bool {
+    st.cfg.bar.edge_of(i).upright() && (i != Island::Pill || !matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Code | Pill::Volume))
+}
+/// How wide an island in a column is.
+fn across(st: &State, i: Island) -> f32 {
+    match i {
+        Island::Apps if dock(st) == Dock::Island => COLUMN,
+        Island::Apps => apps_h(st),
+        Island::Start | Island::ShowDesktop => H,
+        _ => COLUMN,
+    }
+}
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
+    if tall(st, i) {
+        let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: across(st, i), tall: true };
+        island(&mut f, st, ctx, i);
+        return (f.h, f.x.ceil());
+    }
     let h = match i {
         Island::Pill => pill_height(st),
         Island::Apps => apps_h(st),
         _ => H,
     };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, tall: false };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
@@ -126,7 +161,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, (a.h.min(a.w) / 2.0).min(20.0), whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -137,7 +172,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    let tall = tall(st, i);
+    let h = if tall { ui.p.area().w } else { h };
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, tall }, st, ctx, i);
 }
 
 /// What an island says, in words.
@@ -299,7 +336,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     if pins.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let slots = ((if f.tall { ctx.h } else { ctx.w } * 0.18 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
     for &i in &pins[..visible] {
@@ -325,14 +362,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
-            f.gap(6.0);
+            f.gap(if f.tall { 10.0 } else { 6.0 });
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
                 draw(f);
                 f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+                let r = if f.tall { rect(4.0, from, f.h - 8.0, f.x - from) } else { rect(from, 4.0, f.x - from, f.h - 8.0) };
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
@@ -377,7 +414,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(10.0);
+    f.x += 10.0;
     match i {
         Island::Memory => {
             let s = &st.stats;
@@ -394,12 +431,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             f.gap(8.0);
-            f.add(52.0, |ui, r| {
+            let tall = f.tall;
+            f.cell(if tall { 40.0 } else { 52.0 }, 20.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
                 while h.len() < 30 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                ui.p.chart(if tall { r } else { rect(r.x, 11.0, r.w, r.h - 22.0) }, &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
         }
         Island::Disk => {
@@ -433,14 +471,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let cfg = &st.cfg.ai;
             if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
-                f.x = (f.h - 24.0) / 2.0;
+                f.x = if f.tall { 12.0 } else { (f.h - 24.0) / 2.0 };
                 f.add(24.0, |ui, r| {
                     for (i, (_, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
                 });
-                f.x += (f.h - 24.0) / 2.0;
+                f.x += if f.tall { 12.0 } else { (f.h - 24.0) / 2.0 };
                 return;
             }
             for (p, w) in on_bar(st) {
@@ -486,11 +524,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Wallpaper => {
             f.x = 5.0;
-            f.add(74.0, |ui, r| {
-                let r = r.inset(0.0, 5.0);
+            f.cell(if f.tall { 46.0 } else { 74.0 }, 56.0, |ui, r| {
+                let r = if r.h > r.w { r } else { r.inset(0.0, 5.0) };
+                let round = (r.h.min(r.w) / 2.0).min(16.0);
                 match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, round, 1.0),
+                    None => ui.p.fill(r, round, c.track),
                 }
             });
             f.gap(5.0);
@@ -498,7 +537,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(14.0);
+    f.x += if f.tall { 10.0 } else { 14.0 };
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -557,11 +596,15 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if let (Dock::Shelf, Some(ui)) = (dock, &f.ui) {
         shelf(ui);
     }
-    f.gap(pad(st));
+    let tall = f.tall;
+    // Which side of an app is towards the edge of the screen.
+    let right = st.cfg.bar.edge_of(Island::Apps) == Edge::Right;
+    let gap = |f: &mut Flow| f.x += pad(st);
+    gap(f);
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(slot, |ui, r| {
+        f.cell(if tall { f.h } else { slot }, slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
@@ -577,11 +620,17 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let top = match dock {
+                _ if tall => r.cy() - icon / 2.0,
                 Dock::Island => r.cy() - icon / 2.0 - 1.0,
                 Dock::Shelf => 0.0,
                 Dock::Modern => 8.0,
             };
-            let icon = rect(r.cx() - icon / 2.0, top, icon, icon);
+            let left = match dock {
+                Dock::Modern if tall && right => 8.0,
+                Dock::Modern if tall => r.right() - 8.0 - icon,
+                _ => r.cx() - icon / 2.0,
+            };
+            let icon = rect(left, top, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
@@ -609,6 +658,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 };
                 // A dock has a light under what runs, however many windows that has.
                 let (at, col) = match dock {
+                    _ if tall => {
+                        let (thick, long, col) = match dock {
+                            Dock::Island => (3.4, w, col),
+                            _ => (4.0, 4.0, if alert || on { col } else { c.dim }),
+                        };
+                        let x = if right { r.right() - 3.5 - thick } else { r.x + 3.5 };
+                        (rect(x, r.cy() - long / 2.0, thick, long), col)
+                    }
                     Dock::Island => (rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), col),
                     Dock::Shelf => (rect(r.cx() - 4.0, r.bottom() - 5.0, 8.0, 4.0), if alert { c.warn } else { smooth_core::color::rgb(0xbfeaff) }),
                     Dock::Modern => (rect(r.cx() - 2.0, r.bottom() - 7.5, 4.0, 4.0), if alert || on { col } else { c.dim }),
@@ -618,13 +675,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     if n < tasks.len() {
-        f.add(slot, |ui, r| {
+        f.cell(if tall { f.h } else { slot }, slot, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
-    f.gap(pad(st));
+    gap(f);
 }
 
 /// What an agent is up to.
@@ -663,7 +720,63 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// The pill in a column: what lasts, without its words.
+fn column(f: &mut Flow, st: &State) {
+    let c = f.c;
+    f.x += 12.0;
+    match st.pill() {
+        Pill::Agents => {
+            let list = st.busy_agents();
+            f.add(26.0, |ui, r| match st.t3() {
+                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r),
+                None => ui.p.icon(g::CODE, r, 16.0, c.dim),
+            });
+            f.gap(8.0);
+            f.text(&list.len().to_string(), 13.0, 600, if list.iter().any(|a| a.phase.waits()) { c.warn } else { c.text });
+        }
+        Pill::Media => {
+            f.add(36.0, |ui, r| match (&st.cover, &st.track) {
+                (Some(k), _) => ui.p.image(&k.1, r, 10.0, 1.0),
+                (_, Some(t)) => ui.picture(&IconRef::App(t.app.clone()), r),
+                _ => {}
+            });
+            f.gap(12.0);
+            f.cell(26.0, 20.0, |ui, r| ui.out.wave = Some((r, music_color(st))));
+        }
+        Pill::Timer => {
+            let Some(t) = &st.timer else { return };
+            let left = t.left().as_secs_f32();
+            f.add(30.0, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 13.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
+                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+            });
+            f.gap(6.0);
+            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 13.5, 600, c.text);
+            f.gap(6.0);
+            f.add(30.0, |ui, r| {
+                let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+                ui.icon_button(r, gl, l, Act::TimerPause);
+            });
+        }
+        Pill::Next(start, _) => {
+            let min = (start - st.now + 59) / 60;
+            f.icon(g::CALENDAR, 18.0, c.accent);
+            f.gap(8.0);
+            f.text(&if min > 0 { format!("{min} {}", tr("min")) } else { tr("now").to_string() }, 12.5, 600, c.text);
+        }
+        _ => {
+            f.icon(g::HOME, 16.0, c.text);
+            f.gap(12.0);
+            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
+        }
+    }
+    f.x += 12.0;
+}
+
 fn pill(f: &mut Flow, st: &State) {
+    if f.tall {
+        return column(f, st);
+    }
     let c = f.c;
     match st.pill() {
         Pill::Idle => {

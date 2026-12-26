@@ -13,7 +13,7 @@ Everything is under *Settings → Bar*.
 | Start menu | classic (two columns, *All programs*, search at the bottom), or the original tiles |
 | Folders open to the side | point at Documents, This PC and the others to look into them, as deep as you like; *All programs* can do the same |
 | Apps, style | an island like the others, a glass shelf that mirrors larger icons like the Dock of older Macs, or a flat modern dock |
-| Places | every island can be dragged to the top or the bottom, at the left, in the middle or at the right; two ready-made layouts |
+| Places | every island can be dragged to any edge of the screen; at the sides it stands upright; two ready-made layouts |
 | AI limits | readings of the Claude app that are too old are left out instead of shown as nothing used |
 | Open apps | on each screen only its own (our default), all on the main one, or all everywhere |
 | Screen | with several screens, each has its own choice of islands |

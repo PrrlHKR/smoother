@@ -195,10 +195,13 @@ pub fn bare(st: &State, w: &What) -> bool {
 }
 /// Corner radius of the glass.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
+    use smooth_core::config::Island as I;
     use smooth_core::config::{Dock, Island};
     match w {
         What::Island(Island::Apps) if bar::dock(st) == Dock::Shelf => 0.0,
         What::Island(Island::Apps) if bar::dock(st) == Dock::Modern => 18.0,
+        What::Island(I::Start | I::ShowDesktop) => h / 2.0,
+        What::Island(i) if bar::tall(st, *i) => 20.0,
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) | What::Side(..) => 18.0,
         What::Carried(_) => 15.0,

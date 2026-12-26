@@ -15,7 +15,7 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(Edge { Bottom, Top, Left, Right });
 choice!(
     /// Where the islands stand along the bar. `Spread`: from one side to the other, with the same space between all.
     Align { Center, Left, Right, Spread }
@@ -40,8 +40,14 @@ choice!(
 );
 choice!(
     /// A place of its own for an island: an edge, and where along it.
-    Spot { Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight }
+    Spot { Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight, Left, LeftTop, LeftBottom, Right, RightTop, RightBottom }
 );
+impl Edge {
+    /// Whether what is there stands in a column.
+    pub fn upright(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+}
 impl Spot {
     pub fn new(edge: Edge, along: Align) -> Spot {
         match (edge, along) {
@@ -51,19 +57,28 @@ impl Spot {
             (Edge::Top, Align::Left) => Spot::TopLeft,
             (Edge::Top, Align::Right) => Spot::TopRight,
             (Edge::Top, _) => Spot::Top,
+            (Edge::Left, Align::Left) => Spot::LeftTop,
+            (Edge::Left, Align::Right) => Spot::LeftBottom,
+            (Edge::Left, _) => Spot::Left,
+            (Edge::Right, Align::Left) => Spot::RightTop,
+            (Edge::Right, Align::Right) => Spot::RightBottom,
+            (Edge::Right, _) => Spot::Right,
         }
     }
     pub fn edge(self) -> Edge {
         match self {
             Spot::Bottom | Spot::BottomLeft | Spot::BottomRight => Edge::Bottom,
             Spot::Top | Spot::TopLeft | Spot::TopRight => Edge::Top,
+            Spot::Left | Spot::LeftTop | Spot::LeftBottom => Edge::Left,
+            Spot::Right | Spot::RightTop | Spot::RightBottom => Edge::Right,
         }
     }
+    /// From left to right, or from the top down.
     pub fn along(self) -> Align {
         match self {
-            Spot::Bottom | Spot::Top => Align::Center,
-            Spot::BottomLeft | Spot::TopLeft => Align::Left,
-            Spot::BottomRight | Spot::TopRight => Align::Right,
+            Spot::Bottom | Spot::Top | Spot::Left | Spot::Right => Align::Center,
+            Spot::BottomLeft | Spot::TopLeft | Spot::LeftTop | Spot::RightTop => Align::Left,
+            Spot::BottomRight | Spot::TopRight | Spot::LeftBottom | Spot::RightBottom => Align::Right,
         }
     }
 }

@@ -244,9 +244,9 @@ fn rows(l: &mut List, p: Page) {
             let to = |l: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(l)) };
             let ways = [(tr("One bar"), Layout::Row), (tr("Monitors on top"), Layout::Monitors), (tr("Greeting on top"), Layout::Greeting)];
             l.pick(tr("Layout"), "", &ways.map(|(n, l)| (n, now == Some(l), to(l))));
-            l.note(tr("Drag an island to the top or the bottom to change it"));
+            l.note(tr("Drag an island to any edge of the screen to change it"));
             if !cfg.bar.split() {
-                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
                 l.pick(
                     tr("Alignment"),
                     "",

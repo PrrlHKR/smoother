@@ -318,6 +318,14 @@ pub fn host() -> Result<isize> {
         Ok(id(h))
     }
 }
+/// A window nobody sees, which holds a strip of the screen.
+pub fn anchor() -> Result<isize> {
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
+        Ok(id(h))
+    }
+}
 
 /// A pair of windows for one screen: one covering it that shows things and lets every click through,
 /// and one invisible window sized tightly to its active region so fullscreen detectors (such as live

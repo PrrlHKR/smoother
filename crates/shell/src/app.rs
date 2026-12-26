@@ -1602,7 +1602,7 @@ impl App {
     /// How far the pointer is from an edge with islands, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then(|| s.depth(&self.st, y - s.m.y))
+        (util::monitor_at(x, y) == s.m.id).then(|| s.depth(&self.st, x - s.m.x, y - s.m.y))
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {

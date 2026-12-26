@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Align, Config, Island, StartMenu};
+use smooth_core::config::{Agents, Align, Config, Edge, Island, StartMenu};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -91,6 +91,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "layout-left" | "layout-right" => {
+            // The clock stays above.
+            let edge = if name == "layout-left" { Edge::Left } else { Edge::Right };
+            for i in st.cfg.bar.order.clone().into_iter().filter(|i| *i != Island::Status) {
+                let along = if i == Island::Start { Align::Left } else { Align::Center };
+                st.cfg.bar.spots.insert(i, smooth_core::config::Spot::new(edge, along));
+            }
+            st.cfg.bar.spots.insert(Island::Status, smooth_core::config::Spot::TopRight);
+            st.cfg.bar.dock = smooth_core::config::Dock::Modern;
+            st.code = None;
+            return Some(vec![]);
+        }
         "layout-monitors" | "layout-greeting" => {
             use smooth_core::config::Layout;
             st.cfg.bar.arrange(if name == "layout-monitors" { Layout::Monitors } else { Layout::Greeting });

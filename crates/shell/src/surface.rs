@@ -495,19 +495,21 @@ impl Page {
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
                         let ground = match s.draw {
-                            Drawn::Mark | Drawn::Orb(_) => r.h / 2.0,
-                            Drawn::Mirror(_) => 0.0,
-                            _ => self.ground(cx, r.h),
+                            Drawn::Mark | Drawn::Orb(_) => (r.w / 2.0, r.h / 2.0),
+                            Drawn::Mirror(_) => (r.w / 2.0, 0.0),
+                            _ => self.ground(cx, r),
                         };
-                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
+                        l.visual.SetCenterPoint(Vector3 { X: ground.0, Y: ground.1, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: if matches!(s.draw, Drawn::Mirror(_)) { 0.0 } else { self.ground(cx, r.h) }, Z: 0.0 })?;
+                        let ground = if matches!(s.draw, Drawn::Mirror(_)) { (r.w / 2.0, 0.0) } else { self.ground(cx, r) };
+                        holder.SetCenterPoint(Vector3 { X: ground.0, Y: ground.1, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             let v = holder.cast()?;
+                            let axis = if cx.st.cfg.bar.edge_of(Island::Apps).upright() { 'Y' } else { 'X' };
                             match views::bar::dock(cx.st) {
-                                Dock::Island => cx.lens.attach(&v, 92.0 * k, GROWTH, 0.0)?,
-                                _ => cx.lens.attach(&v, 3.2 * r.w, DOCK_GROWTH, DOCK_ASIDE)?,
+                                Dock::Island => cx.lens.attach(&v, 92.0 * k, GROWTH, 0.0, axis)?,
+                                _ => cx.lens.attach(&v, 3.2 * r.w, DOCK_GROWTH, DOCK_ASIDE, axis)?,
                             }
                         }
                     }
@@ -543,21 +545,22 @@ impl Page {
         self.out.sprites = list;
         Ok(())
     }
-    /// Put a held sprite under the pointer.
-    pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
+    /// Put a held sprite under the pointer, which is that far along the island.
+    pub fn carry(&self, key: &str, x: f32, k: f32, upright: bool) -> Result<()> {
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
-            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+            let at = if upright { (s.r.x, x - s.r.h / 2.0) } else { (x - s.r.w / 2.0, s.r.y) };
+            glide(&l.0, (at.0 * k).round(), (at.1 * k).round(), None)?;
         }
         Ok(())
     }
 
-    /// The side of a picture that is towards the edge of the screen.
-    fn ground(&self, cx: &Cx, h: f32) -> f32 {
-        // Only the apps stand on anything.
-        if cx.st.cfg.bar.edge_of(Island::Apps) == Edge::Bottom {
-            h
-        } else {
-            0.0
+    /// The side of a picture that is towards the edge of the screen. Only the apps stand on anything.
+    fn ground(&self, cx: &Cx, r: Rect) -> (f32, f32) {
+        match cx.st.cfg.bar.edge_of(Island::Apps) {
+            Edge::Bottom => (r.w / 2.0, r.h),
+            Edge::Top => (r.w / 2.0, 0.0),
+            Edge::Left => (0.0, r.h / 2.0),
+            Edge::Right => (r.w, r.h / 2.0),
         }
     }
     /// Let a picture feel what happened to it.
@@ -571,7 +574,7 @@ impl Page {
             Drawn::Mark | Drawn::Orb(_) => cx.st.cfg.bar.edge_of(Island::Start),
             _ => cx.st.cfg.bar.edge_of(Island::Apps),
         };
-        let up = if edge == Edge::Bottom { cx.scale } else { -cx.scale };
+        let up = if edge == Edge::Top { -cx.scale } else { cx.scale };
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
@@ -585,13 +588,14 @@ impl Page {
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let down = if cx.st.cfg.bar.edge_of(Island::Apps) == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
+        let edge = cx.st.cfg.bar.edge_of(Island::Apps);
+        let down = if matches!(edge, Edge::Bottom | Edge::Right) { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
-            go(&p.visual, h!("Offset.Y"), on.map(|_| down), 0.0, on, after)?;
+            go(&p.visual, if edge.upright() { h!("Offset.X") } else { h!("Offset.Y") }, on.map(|_| down), 0.0, on, after)?;
             scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
         }
         Ok(())
