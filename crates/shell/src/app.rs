@@ -60,6 +60,8 @@ pub enum Tick {
     Land,
     /// What is being dragged hangs straight again.
     Level,
+    /// The gap to maximized windows was changed. Windows move only once it stays.
+    Reserve,
     Reveal,
     /// Nobody has moved an island for a while.
     Arrange,
@@ -628,6 +630,7 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Reserve => self.reserve(),
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -2256,6 +2259,8 @@ impl App {
             || was.bar.order.len() != now.bar.order.len()
         {
             self.reserve();
+        } else if was.bar.gaps != now.bar.gaps || was.bar.icon_size != now.bar.icon_size {
+            self.later(Tick::Reserve, 250);
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

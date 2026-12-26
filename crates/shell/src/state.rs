@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Edge, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -135,6 +135,8 @@ pub enum Slide {
     Tint,
     IconSize,
     Magnification,
+    /// Between maximized windows and the islands at an edge.
+    Gap(Edge),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -323,6 +323,18 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            if cfg.bar.hide == Hide::Never && cfg.bar.reserve_space {
+                let edges = [(Edge::Bottom, tr("Gap at the bottom")), (Edge::Top, tr("Gap at the top")), (Edge::Left, tr("Gap on the left")), (Edge::Right, tr("Gap on the right"))];
+                for (e, name) in edges.into_iter().filter(|x| bar.uses(x.0, &screen)) {
+                    if let Some(q) = l.row(name, tr("Between maximized windows and the islands"), 250.0) {
+                        let v = cfg.bar.gap(e);
+                        let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                        l.ui.slider(slider, (v - Bar::GAP_MIN) / (Bar::GAP_MAX - Bar::GAP_MIN), None, name, Slide::Gap(e));
+                        let color = l.ui.c.text;
+                        l.ui.right(&format!("{} px", v as i32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+                    }
+                }
+            }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));

@@ -8,7 +8,7 @@ use std::path::Path;
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
         pub enum $n { #[default] $($v),+ }
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
@@ -282,6 +282,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// Between maximized windows and the islands at each edge, in device-independent pixels. Less than 0: under them.
+    pub gaps: BTreeMap<Edge, f32>,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -497,6 +499,12 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const GAP: f32 = 4.0;
+    pub const GAP_MIN: f32 = -60.0;
+    pub const GAP_MAX: f32 = 60.0;
+    pub fn gap(&self, edge: Edge) -> f32 {
+        self.gaps.get(&edge).copied().unwrap_or(Bar::GAP)
+    }
     pub const MAGNIFICATION_MIN: f32 = 0.2;
     pub const MAGNIFICATION_MAX: f32 = 2.0;
 }
@@ -628,6 +636,7 @@ impl Default for Bar {
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
+            gaps: BTreeMap::new(),
             icon_size: 26.0,
             sizes: BTreeMap::new(),
             magnify: true,
@@ -780,6 +789,8 @@ impl Config {
         self.bar.own.values_mut().map(|o| &mut o.order).chain([&mut self.bar.order]).for_each(Bar::complete);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.magnification = if self.bar.magnification.is_finite() { self.bar.magnification.clamp(Bar::MAGNIFICATION_MIN, Bar::MAGNIFICATION_MAX) } else { 1.0 };
+        self.bar.gaps.retain(|_, g| g.is_finite());
+        self.bar.gaps.values_mut().for_each(|g| *g = g.clamp(Bar::GAP_MIN, Bar::GAP_MAX).round());
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

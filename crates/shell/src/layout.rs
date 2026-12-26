@@ -3,7 +3,7 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Align, Dock, Edge, Island};
+use smooth_core::config::{Align, Bar, Dock, Edge, Island};
 use smooth_core::layout::{arrange, fit_apps, groups, grow, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -17,6 +17,13 @@ pub fn strip(st: &State, monitor: isize, edge: Edge) -> f32 {
     }
     let apps = if st.bar_on(monitor).edge_of(Island::Apps) == edge { bar::apps_h(st, monitor) } else { 0.0 };
     if edge.upright() { bar::COLUMN } else { bar::PILL_H }.max(apps) + MARGIN * 2.0 - 4.0
+}
+/// The strip maximized windows stay out of: the islands and the gap that was chosen.
+pub fn reserved(st: &State, monitor: isize, edge: Edge) -> f32 {
+    match strip(st, monitor, edge) {
+        0.0 => 0.0,
+        s => (s - Bar::GAP + st.cfg.bar.gap(edge)).max(0.0),
+    }
 }
 /// What is left between the strips and the edges of the screen: `(left, top, right, bottom)`.
 fn free(st: &State, ctx: Ctx) -> (f32, f32, f32, f32) {

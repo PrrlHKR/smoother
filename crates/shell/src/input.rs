@@ -723,6 +723,11 @@ impl App {
                     }
                 }
             }
+            Slide::Gap(e) => {
+                let e = *e;
+                let gap = (Bar::GAP_MIN + (Bar::GAP_MAX - Bar::GAP_MIN) * v).round();
+                self.set(|c| *c.bar.gaps.entry(e).or_default() = gap);
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }

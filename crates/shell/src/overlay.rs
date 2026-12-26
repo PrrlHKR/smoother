@@ -473,7 +473,7 @@ impl Overlay {
             return;
         }
         for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
-            let size = (layout::strip(st, self.m.id, edge) * self.scale).round() as i32;
+            let size = (layout::reserved(st, self.m.id, edge) * self.scale).round() as i32;
             let at = self.strips.iter().position(|s| s.0 == edge);
             match (at, size) {
                 (Some(i), 0) => self.drop_strip(i),
@@ -495,7 +495,7 @@ impl Overlay {
         if self.strips.is_empty() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        let height = |e| (layout::strip(st, self.m.id, e) * self.scale).round() as i32;
+        let height = |e| (layout::reserved(st, self.m.id, e) * self.scale).round() as i32;
         let gone = |w, e| smooth_platform::taskbar::strip_uncovered(w, &self.m, e, height(e));
         if smooth_platform::taskbar::work_area(self.m.id).is_some_and(|w| Edge::ALL.iter().any(|e| gone(w, *e))) {
             self.reserve(st, true);
