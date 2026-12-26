@@ -329,6 +329,13 @@ impl Glass {
     pub fn visible(&self) -> bool {
         self.visible.get()
     }
+    /// Without the pane itself: only what is on it can be seen.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            v.SetIsVisible(!on)?;
+        }
+        self.rim.SetIsVisible(!on)
+    }
     pub fn show(&self) -> Result<()> {
         self.visible.set(true);
         self.fade_until.set(None);

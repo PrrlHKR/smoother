@@ -34,6 +34,11 @@ choice!(
     StartMenu { Classic, Tiles }
 );
 choice!(
+    /// How the apps are shown: on an island like the others, or as a dock. `Shelf`: larger, standing on a shelf of glass that
+    /// mirrors them. `Modern`: larger, on a flat plate.
+    Dock { Island, Shelf, Modern }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -218,6 +223,7 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    pub dock: Dock,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -410,6 +416,7 @@ impl Default for Bar {
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
+            dock: Dock::Island,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,

@@ -1,5 +1,5 @@
 //! Folders that open to the side of the classic Start, and of each other.
-use crate::layout::{MARGIN, STRIP};
+use crate::layout::{strip, MARGIN};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -64,7 +64,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, key: &str) -> (f32, f32) {
     names.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
     let w = names.iter().take(6).map(|n| sh.measure(n, 12.5, 400, None).0).fold(110.0, f32::max).min(250.0);
     let h = v.len().max(1) as f32 * LINE + 2.0 * PAD;
-    (w.ceil() + 2.0 * PAD + 45.0 + ARROW, h.min(ctx.h - STRIP - 2.0 * MARGIN))
+    (w.ceil() + 2.0 * PAD + 45.0 + ARROW, h.min(ctx.h - strip(st) - 2.0 * MARGIN))
 }
 
 pub fn draw(ui: &mut Ui, key: &str) {

@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{Dock, Edge};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -42,6 +42,9 @@ fn tile(k: f32) -> f32 {
 }
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
+/// The same in a dock, and how far its icons make room.
+const DOCK_GROWTH: f32 = 1.65;
+const DOCK_ASIDE: f32 = 0.6;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -491,13 +494,21 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if matches!(s.draw, Drawn::Mark | Drawn::Orb(_)) { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = match s.draw {
+                            Drawn::Mark | Drawn::Orb(_) => r.h / 2.0,
+                            Drawn::Mirror(_) => 0.0,
+                            _ => self.ground(cx, r.h),
+                        };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: if matches!(s.draw, Drawn::Mirror(_)) { 0.0 } else { self.ground(cx, r.h) }, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            let v = holder.cast()?;
+                            match views::bar::dock(cx.st) {
+                                Dock::Island => cx.lens.attach(&v, 92.0 * k, GROWTH, 0.0)?,
+                                _ => cx.lens.attach(&v, 3.2 * r.w, DOCK_GROWTH, DOCK_ASIDE)?,
+                            }
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -816,12 +827,13 @@ impl Surface {
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        s.glass.bare(views::bare(cx.st, what))?;
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(cx.st, &self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
@@ -830,6 +842,9 @@ impl Surface {
         let other = self.what != *what;
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
+        }
+        if other {
+            self.glass.bare(views::bare(cx.st, what))?;
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
@@ -875,6 +890,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.bare(views::bare(cx.st, &self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

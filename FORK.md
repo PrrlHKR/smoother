@@ -12,6 +12,7 @@ Everything is under *Settings → Bar*.
 | Start button | a glass orb like the one in Windows 7, or the mark of the program |
 | Start menu | classic (two columns, *All programs*, search at the bottom), or the original tiles |
 | Folders open to the side | point at Documents, This PC and the others to look into them, as deep as you like; *All programs* can do the same |
+| Apps, style | an island like the others, a glass shelf that mirrors larger icons like the Dock of older Macs, or a flat modern dock |
 | Open apps | on each screen only its own (our default), all on the main one, or all everywhere |
 | Screen | with several screens, each has its own choice of islands |
 

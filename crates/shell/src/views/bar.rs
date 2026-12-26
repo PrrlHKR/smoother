@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, StartButton};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Dock, Edge, Island, StartButton};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -14,6 +14,10 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// How deep the shelf of a dock is, and how much of that is in front of the icons. The front edge is the last part of it.
+const SHELF: f32 = 27.0;
+const FRONT: f32 = 15.0;
+const EDGE: f32 = 5.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The ball of glass, and its light, which comes up over it.
@@ -59,8 +63,54 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
+/// How the apps are shown. A shelf needs something to stand on, so at the top of the screen it is the flat one.
+pub fn dock(st: &State) -> Dock {
+    match st.cfg.bar.dock {
+        Dock::Shelf if st.cfg.bar.edge == Edge::Top => Dock::Modern,
+        d => d,
+    }
+}
+fn app_icon(st: &State) -> f32 {
+    st.cfg.bar.icon_size * if dock(st) == Dock::Island { 1.0 } else { 1.6 }
+}
+/// The room of one app.
+pub fn slot(st: &State) -> f32 {
+    if dock(st) == Dock::Island {
+        SLOT
+    } else {
+        (app_icon(st) + 10.0).round()
+    }
+}
+/// What is left free beside the apps.
+pub fn pad(st: &State) -> f32 {
+    match dock(st) {
+        Dock::Island => 5.0,
+        Dock::Shelf => 22.0,
+        Dock::Modern => 8.0,
+    }
+}
+pub fn apps_h(st: &State) -> f32 {
+    match dock(st) {
+        Dock::Island => H,
+        Dock::Shelf => (app_icon(st) + FRONT).round(),
+        Dock::Modern => (app_icon(st) + 19.0).round(),
+    }
+}
+/// How far a name stays away from the app under the pointer, which grows.
+pub fn reach(st: &State) -> f32 {
+    if dock(st) == Dock::Island {
+        19.0
+    } else {
+        app_icon(st) * 0.65 + 8.0
+    }
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = match i {
+        Island::Pill => pill_height(st),
+        Island::Apps => apps_h(st),
+        _ => H,
+    };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
@@ -486,29 +536,61 @@ fn start(f: &mut Flow, st: &State) {
     });
 }
 
+/// A pane of glass seen from the front: it narrows towards the back, and its front edge catches the light.
+fn shelf(ui: &Ui) {
+    let a = ui.p.area();
+    let (back, front, lean) = (a.h - SHELF, a.h - EDGE, 15.0);
+    let pane = [(lean, back), (a.w - lean, back), (a.w, front), (0.0, front)];
+    ui.p.shape(&pane, Color::BLACK.alpha(0.30), Color::BLACK.alpha(0.42));
+    ui.p.shape(&pane, Color::WHITE.alpha(0.42), Color::WHITE.alpha(0.16));
+    // The far half shines.
+    let mid = back + (front - back) * 0.42;
+    let at = |y: f32| lean * (front - y) / (front - back);
+    ui.p.shape(&[(lean, back), (a.w - lean, back), (a.w - at(mid), mid), (at(mid), mid)], Color::WHITE.alpha(0.22), Color::WHITE.alpha(0.04));
+    ui.p.fill(rect(lean, back, a.w - 2.0 * lean, 1.0), 0.0, Color::WHITE.alpha(0.55));
+    ui.p.fill_gradient(rect(0.0, front, a.w, EDGE), 0.0, &[(0.0, Color::WHITE.alpha(0.85)), (0.35, Color::WHITE.alpha(0.45)), (1.0, Color::BLACK.alpha(0.5))], false);
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    let icon = st.cfg.bar.icon_size;
-    f.gap(5.0);
+    let (dock, icon, slot) = (dock(st), app_icon(st), slot(st));
+    if let (Dock::Shelf, Some(ui)) = (dock, &f.ui) {
+        shelf(ui);
+    }
+    f.gap(pad(st));
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let place = if dock == Dock::Island { r.center(38.0, 34.0) } else { r };
+            let s = ui.spot(place, &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            if dock != Dock::Island {
+                // Growing says enough.
+                s.glow = None;
+            }
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+            let top = match dock {
+                Dock::Island => r.cy() - icon / 2.0 - 1.0,
+                Dock::Shelf => 0.0,
+                Dock::Modern => 8.0,
+            };
+            let icon = rect(r.cx() - icon / 2.0, top, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
+            if let (Dock::Shelf, Drawn::Icon(b, _)) = (dock, &draw) {
+                let r = rect(icon.x, icon.bottom(), icon.w, FRONT - EDGE);
+                ui.out.sprites.push(Sprite { key: format!("mirror:{}", t.id), r, draw: Drawn::Mirror(b.clone()), magnify: true });
+            }
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
                 let w = if on {
@@ -525,18 +607,24 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                // A dock has a light under what runs, however many windows that has.
+                let (at, col) = match dock {
+                    Dock::Island => (rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), col),
+                    Dock::Shelf => (rect(r.cx() - 4.0, r.bottom() - 5.0, 8.0, 4.0), if alert { c.warn } else { smooth_core::color::rgb(0xbfeaff) }),
+                    Dock::Modern => (rect(r.cx() - 2.0, r.bottom() - 7.5, 4.0, 4.0), if alert || on { col } else { c.dim }),
+                };
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: at, draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
     if n < tasks.len() {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
-    f.gap(5.0);
+    f.gap(pad(st));
 }
 
 /// What an agent is up to.

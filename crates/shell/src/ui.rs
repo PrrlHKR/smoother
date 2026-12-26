@@ -141,6 +141,8 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// What a shiny floor shows of an icon. As wide as the icon, and as high as the floor is deep.
+    Mirror(Rc<Bitmap>),
     /// The mark of Start.
     Mark,
     /// The glass ball of Start, or how it looks when it is lit.
@@ -152,6 +154,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Mirror(a), Drawn::Mirror(b)) => Rc::ptr_eq(a, b),
             (Drawn::Mark, Drawn::Mark) => true,
             (Drawn::Orb(a), Drawn::Orb(b)) => a == b,
             _ => false,
@@ -412,6 +415,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Orb(lit) => orb(p, r, *lit),
+        Drawn::Mirror(b) => p.image_mirrored(b, rect(r.x, r.y, r.w, r.w), 0.38),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

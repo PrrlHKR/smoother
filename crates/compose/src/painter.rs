@@ -467,6 +467,13 @@ impl<'a> Painter<'a> {
         let to = r(a.center(b.w as f32 * k, b.h as f32 * k));
         unsafe { self.dc.DrawBitmap(&img, Some(&to), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
     }
+    /// The same, upside down: what a shiny floor shows of something that stands on it.
+    pub fn image_mirrored(&self, b: &Bitmap, a: Rect, opacity: f32) {
+        let turned = Matrix3x2 { M22: -self.base.M22, M32: self.base.M32 + self.base.M22 * 2.0 * a.cy(), ..self.base };
+        unsafe { self.dc.SetTransform(&turned) }
+        self.image_fit(b, a, opacity);
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
     /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {
         let base = Matrix3x2 { M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };

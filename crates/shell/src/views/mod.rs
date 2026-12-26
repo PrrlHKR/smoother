@@ -188,9 +188,17 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
+/// The shelf of a dock draws a pane of its own.
+pub fn bare(st: &State, w: &What) -> bool {
+    use smooth_core::config::{Dock, Island};
+    *w == What::Island(Island::Apps) && bar::dock(st) == Dock::Shelf
+}
 /// Corner radius of the glass.
-pub fn radius(w: &What, h: f32) -> f32 {
+pub fn radius(st: &State, w: &What, h: f32) -> f32 {
+    use smooth_core::config::{Dock, Island};
     match w {
+        What::Island(Island::Apps) if bar::dock(st) == Dock::Shelf => 0.0,
+        What::Island(Island::Apps) if bar::dock(st) == Dock::Modern => 18.0,
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) | What::Side(..) => 18.0,
         What::Carried(_) => 15.0,
