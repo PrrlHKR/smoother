@@ -169,8 +169,21 @@ impl App {
 
             Act::AllPrograms(on) => {
                 self.st.all_programs = on;
+                self.st.jump = None;
                 self.focus = None;
                 self.dirty |= topic::VIEW;
+            }
+            Act::Jump(id) => {
+                self.st.jump = id;
+                self.dirty |= topic::VIEW;
+            }
+            Act::JumpTo(id, item) => {
+                let opens = item.opens.clone();
+                self.expect();
+                self.close(false);
+                util::thread("open", move || {
+                    smooth_platform::jump::open(&id, &opens);
+                });
             }
             Act::Fold(key) => {
                 if !self.st.unfolded.remove(&key) {

@@ -50,6 +50,8 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    /// The jump list of an app.
+    Jump(String, Vec<smooth_core::jump::Group>),
     /// The shortcuts in the folders of the Start menu, by their place there.
     Programs(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -290,6 +292,16 @@ pub fn describe(link: &Link, exe: String) {
 pub fn programs(link: &Link) {
     let link = link.clone();
     thread("programs", move || link.send(Msg::Programs(os::apps::programs())));
+}
+/// Read the jump lists of these apps, one after the other.
+pub fn jumps(link: &Link, ids: Vec<String>, documents: bool) {
+    let link = link.clone();
+    thread("jump lists", move || {
+        for id in ids {
+            let v = os::jump::list(&id, documents);
+            link.send(Msg::Jump(id, v));
+        }
+    });
 }
 pub fn recent(link: &Link) {
     let link = link.clone();

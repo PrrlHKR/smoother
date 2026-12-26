@@ -1085,6 +1085,14 @@ impl App {
                 st.programs = smooth_core::programs::Folder::build(v.into_iter().chain(store));
                 self.dirty |= topic::APPS;
             }
+            Msg::Jump(id, v) => {
+                if v.is_empty() {
+                    st.jumps.remove(&id);
+                } else {
+                    st.jumps.insert(id, v);
+                }
+                self.dirty |= topic::APPS;
+            }
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
@@ -1707,9 +1715,13 @@ impl App {
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
                 self.st.all_programs = false;
+                self.st.jump = None;
                 self.st.unfolded.clear();
                 if self.st.cfg.bar.start_menu == smooth_core::config::StartMenu::Classic {
                     jobs::programs(&self.link);
+                    let ids = crate::views::classic::listed(&self.st);
+                    self.st.jumps.retain(|id, _| ids.contains(id));
+                    jobs::jumps(&self.link, ids, self.st.cfg.search.recent);
                 }
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);

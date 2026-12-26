@@ -229,10 +229,31 @@ fn behind(id: &str) -> (String, String) {
     (prop(&i, &PKEY_Link_TargetParsingPath), crate::util::text(&args))
 }
 
+/// The program an app id starts; empty if it is none.
+pub fn target(id: &str) -> String {
+    if id.contains(":\\") {
+        id.into()
+    } else {
+        behind(id).0
+    }
+}
+
+/// Before the number of an icon, a `|` and the file it is in.
+pub const IN_FILE: &str = "in:";
+
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
+    }
+    if let Some((index, file)) = id.strip_prefix(IN_FILE).and_then(|x| x.split_once('|')) {
+        let mut h = HICON::default();
+        unsafe {
+            SHDefExtractIconW(&HSTRING::from(file), index.parse().ok()?, 0, Some(&mut h), None, px as u32).ok().ok()?;
+            let p = image::from_hicon(h);
+            let _ = DestroyIcon(h);
+            return p.map(image::trim);
+        }
     }
     unsafe {
         let it = item(id).ok()?;
@@ -413,7 +434,6 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
 }
 
-/// Recently used documents, newest first: name and full path.
 /// Every shortcut in the folders of the Start menu: its place there without the ending, and its path. The user's own first.
 pub fn programs() -> Vec<(String, String)> {
     fn walk(dir: &Path, place: &str, deep: usize, out: &mut Vec<(String, String)>) {
@@ -438,6 +458,7 @@ pub fn programs() -> Vec<(String, String)> {
     out
 }
 
+/// Recently used documents, newest first: name and full path.
 pub fn recent(max: usize) -> Vec<(String, String)> {
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
     let dir = PathBuf::from(dir).join(r"Microsoft\Windows\Recent");

@@ -179,6 +179,10 @@ pub enum Act {
     TimerPause,
     TimerStop,
     AllPrograms(bool),
+    /// Show the jump list of an app, or the places again.
+    Jump(Option<String>),
+    /// Open something from the jump list of an app.
+    JumpTo(String, Rc<smooth_core::jump::Item>),
     /// Open or close a folder of the programs.
     Fold(String),
     RunDialog,
@@ -419,6 +423,9 @@ pub struct State {
     /// The folders of the Start menu, whether they are shown, and which are open.
     pub programs: smooth_core::programs::Folder,
     pub all_programs: bool,
+    /// The jump lists of the apps in the classic Start, and the app whose list is shown.
+    pub jumps: HashMap<String, Vec<smooth_core::jump::Group>>,
+    pub jump: Option<String>,
     pub unfolded: HashSet<String>,
     pub timer: Option<Timer>,
 
@@ -507,6 +514,8 @@ impl State {
             recent: vec![],
             programs: Default::default(),
             all_programs: false,
+            jumps: HashMap::new(),
+            jump: None,
             unfolded: HashSet::new(),
             timer: None,
             tab: Tab::Stash,

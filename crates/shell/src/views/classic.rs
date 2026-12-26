@@ -5,7 +5,9 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::color::Color;
 use smooth_core::i18n::tr;
+use smooth_core::jump::{fit, Kind as Group, Opens};
 use smooth_core::{rect, Rect};
+use std::rc::Rc;
 
 const PAD: f32 = 10.0;
 const SIDE: f32 = 176.0;
@@ -13,6 +15,8 @@ const SIDE: f32 = 176.0;
 const ROW: f32 = 40.0;
 const LINE: f32 = 30.0;
 const PLACE: f32 = 34.0;
+/// A line of a jump list; its headings are as high.
+const JUMP: f32 = 27.0;
 
 pub fn size(ctx: Ctx) -> (f32, f32) {
     (520.0f32.min(ctx.w - 24.0), 590.0f32.min(ctx.h - 24.0))
@@ -41,7 +45,13 @@ pub fn draw(ui: &mut Ui) {
             programs(ui, a);
         }
     }
-    places(ui, side);
+    let mut side = side;
+    power(ui, side.cut_bottom(38.0));
+    side.cut_bottom(8.0);
+    match ui.st.jump.as_ref().filter(|_| !searching(ui.st)) {
+        Some(id) => jumps(ui, side, id),
+        None => places(ui, side),
+    }
 }
 
 /// The line that leads to all programs, or back.
@@ -58,12 +68,32 @@ fn turn(ui: &mut Ui, mut r: Rect, all: bool) {
 fn program(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let mut r = r.inset(0.0, 1.0);
+    if ui.st.jumps.contains_key(id) {
+        let open = ui.st.jump.as_deref() == Some(id);
+        if open {
+            ui.p.fill(r, 10.0, ui.c.track);
+        }
+        let arrow = r.cut_right(26.0);
+        let label = tr("Jump list of {}").replace("{}", &name);
+        ui.spot(arrow, &label, 10.0, Act::Jump((!open).then(|| id.into()))).role = Role::Toggle(open);
+        ui.p.icon(if open { g::LEFT } else { g::RIGHT }, arrow, 10.0, ui.c.dim);
+    }
     ui.spot(r, &name, 10.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     r.cut_left(8.0);
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), r.cut_left(28.0).center(28.0, 28.0));
     r.cut_left(10.0);
     ui.text(&name, r, 13.0, 400, ui.c.text);
+}
+
+/// What is used most and not pinned.
+fn most(st: &State) -> impl Iterator<Item = String> + '_ {
+    let pins = pinned(st);
+    st.screen.most(st.today().add(-14)).into_iter().filter(move |id| !pins.contains(id) && st.app(id).is_some())
+}
+/// The apps that can be on the left; more are never shown.
+pub fn listed(st: &State) -> Vec<String> {
+    pinned(st).iter().map(|id| id.to_string()).chain(most(st)).take(24).collect()
 }
 
 /// What is pinned, and below a line what is used most.
@@ -80,7 +110,7 @@ fn programs(ui: &mut Ui, mut a: Rect) {
         program(ui, a.cut_top(ROW), id);
     }
     let line = a.cut_top(9.0);
-    let most: Vec<_> = st.screen.most(st.today().add(-14)).into_iter().filter(|id| !pins.contains(id) && st.app(id).is_some()).take((a.h / ROW) as usize).collect();
+    let most: Vec<_> = most(st).take((a.h / ROW) as usize).collect();
     if !most.is_empty() {
         ui.p.fill(rect(line.x + 8.0, line.cy(), line.w - 16.0, 1.0), 0.0, ui.c.track);
     }
@@ -145,14 +175,49 @@ fn results(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-fn places(ui: &mut Ui, mut a: Rect) {
+/// The jump list of an app, in place of the places.
+fn jumps(ui: &mut Ui, mut a: Rect, id: &str) {
     let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(38.0);
+    let Some(list) = st.jumps.get(id) else { return };
+    ui.center(&st.app_name(id), a.cut_top(30.0).inset(8.0, 0.0), 13.0, 600, c.text);
+    for (group, n) in list.iter().zip(fit(list, (a.h / JUMP) as usize)) {
+        if n == 0 {
+            continue;
+        }
+        let title = match &group.kind {
+            Group::Pinned => tr("Pinned"),
+            Group::Frequent => tr("Frequent"),
+            Group::Recent => tr("Recent"),
+            Group::Tasks => tr("Tasks"),
+            Group::Named(n) => n,
+        };
+        ui.text(title, a.cut_top(JUMP).inset(10.0, 0.0), 11.5, 600, c.dim);
+        for i in &group.items[..n] {
+            let mut r = a.cut_top(JUMP).inset(0.0, 0.5);
+            let s = ui.spot(r, &i.name, 8.0, Act::JumpTo(id.into(), Rc::new(i.clone())));
+            if let Opens::File(p) = &i.opens {
+                s.alt = Act::Open(What::Menu(Menu::File(p.clone())));
+                s.tip = Some(p.clone());
+            }
+            r.cut_left(9.0);
+            let pic = r.cut_left(18.0).center(18.0, 18.0);
+            ui.picture(&if i.icon.is_empty() { IconRef::App(id.into()) } else { IconRef::File(i.icon.clone()) }, pic);
+            r.cut_left(8.0);
+            r.cut_right(6.0);
+            ui.text(&i.name, r, 12.0, 400, c.text);
+        }
+    }
+}
+
+fn power(ui: &mut Ui, mut foot: Rect) {
     let arrow = foot.cut_right(38.0);
     foot.cut_right(4.0);
     ui.button(foot, None, tr("Shut down"), Kind::Normal, Act::Session(Session::ShutDown));
     ui.button(arrow, Some(g::RIGHT), "", Kind::Normal, Act::Open(What::Menu(Menu::Power))).label = tr("Power").into();
-    a.cut_bottom(8.0);
+}
+
+fn places(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
 
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let head = a.cut_top(82.0);

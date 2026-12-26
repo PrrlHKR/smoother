@@ -106,6 +106,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "classic" => What::Start,
+        "jump" => {
+            use smooth_core::jump::{Group, Item, Kind, Opens};
+            let item = |name: &str| Item { name: name.into(), icon: r"C:\Windows\win.ini".into(), opens: Opens::File(format!(r"C:\Demo\{name}")) };
+            let group = |kind, names: &[&str]| Group { kind, items: names.iter().map(|n| item(n)).collect() };
+            let list = vec![
+                group(Kind::Pinned, &["Budget.txt"]),
+                group(Kind::Recent, &["Shopping list.txt", "A very long name that does not fit.txt", "Ideas.txt", "win.ini"]),
+                group(Kind::Tasks, &["New window", "New private window"]),
+            ];
+            let ids = crate::views::classic::listed(st);
+            st.jumps = ids.iter().step_by(2).map(|id| (id.clone(), list.clone())).collect();
+            st.jump = ids.first().cloned();
+            What::Start
+        }
         "programs" => {
             st.programs = smooth_core::programs::Folder::build(os::apps::programs());
             st.unfolded = st.programs.folders.iter().take(2).map(|f| format!("\\{}", f.name.to_lowercase())).collect();
