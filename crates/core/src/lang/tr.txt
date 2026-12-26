@@ -292,6 +292,11 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Ekrandaki konum
 Bottom = Alt
 Top = Üst
+Alignment = Hizalama
+On the left = Solda
+Centred = Ortada
+On the right = Sağda
+Spread out = Eşit aralıklı
 On every screen = Tüm ekranlarda göster
 Open apps = Açık uygulamalar
 On the bar of each screen = Her ekranın çubuğunda

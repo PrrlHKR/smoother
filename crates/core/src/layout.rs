@@ -1,5 +1,6 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side in a row, in the middle of the screen unless told otherwise.
 
+use crate::config::Align;
 use crate::{rect, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,23 +28,77 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// A row of islands on a bar of that width. The first or the last of them may stand in its `corners`,
+/// apart from the others, which then go where `align` says in the room that is left.
+pub fn arrange<K: Copy>(items: &[Item<K>], width: f32, gap: f32, margin: f32, align: Align, corners: (bool, bool)) -> Vec<Placed<K>> {
+    let mut out = row(items, width, gap);
+    let free = width - 2.0 * margin - (items.iter().map(|i| i.w + gap).sum::<f32>() - gap);
+    if free < 0.0 || items.is_empty() {
+        return out;
+    }
+    let n = out.len();
+    if align == Align::Spread && n > 1 {
+        let more = free / (n - 1) as f32;
+        let mut x = margin;
+        for p in &mut out {
+            p.x = x.floor();
+            x += p.w + gap + more;
+        }
+        return out;
+    }
+    let (a, b) = (corners.0 as usize, n - corners.1 as usize);
+    let (mut from, mut to) = (margin, width - margin);
+    if a == 1 {
+        out[0].x = margin;
+        from += out[0].w + gap;
+    }
+    if b < n && b >= a {
+        out[b].x = (to - out[b].w).floor();
+        to = out[b].x - gap;
+    }
+    if a >= b {
+        return out;
+    }
+    let w = out[a..b].iter().map(|p| p.w + gap).sum::<f32>() - gap;
+    let last = (to - w).floor().max(from);
+    let mut x = match align {
+        Align::Left => from,
+        Align::Right => last,
+        _ => ((width - w) / 2.0).round().clamp(from, last),
+    };
+    for p in &mut out[a..b] {
+        p.x = x;
+        x += p.w + gap;
+    }
+    out
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
-/// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
+/// point of it stays where it was: 0 is the left edge, 1 the right one. Who stood apart only moves when
+/// it has to, and who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
     let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
     let (old, last) = (row[at], (width - margin - w).max(margin));
     let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
     let mut out = vec![new];
+    // Side by side, give or take what rounding does.
+    let apart = |a: &Placed<K>, b: &Placed<K>| b.x - a.x - a.w > gap + 1.0;
     let mut x = new.x;
-    for p in row[..at].iter().rev() {
+    for (i, p) in row[..at].iter().enumerate().rev() {
         x -= gap + p.w;
+        if apart(p, &row[i + 1]) {
+            x = x.min(p.x);
+        }
         if x < margin {
             break;
         }
         out.insert(0, Placed { x, ..*p });
     }
     let mut x = new.x + new.w + gap;
-    for p in &row[at + 1..] {
+    for (p, before) in row[at + 1..].iter().zip(&row[at..]) {
+        if apart(before, p) {
+            x = x.max(p.x);
+        }
         if x + p.w > width - margin {
             break;
         }
@@ -155,6 +210,40 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    }
+    #[test]
+    fn the_row_goes_where_it_is_told() {
+        let items = [it('s', 40.0), it('p', 200.0), it('a', 300.0), it('d', 40.0)];
+        let xs = |align, corners| arrange(&items, 1200.0, 8.0, 8.0, align, corners).iter().map(|p| p.x).collect::<Vec<_>>();
+        assert_eq!(xs(Align::Left, (false, false)), [8.0, 56.0, 264.0, 572.0]);
+        assert_eq!(xs(Align::Right, (false, false)), [588.0, 636.0, 844.0, 1152.0]);
+        assert_eq!(xs(Align::Center, (false, false)), [298.0, 346.0, 554.0, 862.0]);
+        // The corners are taken first, and the middle stays the middle of the screen.
+        assert_eq!(xs(Align::Center, (true, true)), [8.0, 346.0, 554.0, 1152.0]);
+        assert_eq!(xs(Align::Left, (true, true)), [8.0, 56.0, 264.0, 1152.0]);
+        assert_eq!(xs(Align::Right, (true, true)), [8.0, 636.0, 844.0, 1152.0]);
+        // Spread out, corners make no difference.
+        let v = arrange(&items, 1200.0, 8.0, 8.0, Align::Spread, (true, false));
+        let gaps: Vec<f32> = v.windows(2).map(|w| w[1].x - w[0].x - w[0].w).collect();
+        assert!((v[0].x, v[3].x + v[3].w) == (8.0, 1192.0) && gaps.iter().all(|g| (g - gaps[0]).abs() <= 1.0), "{v:?}");
+    }
+    #[test]
+    fn a_full_row_keeps_clear_of_the_corners() {
+        let items = [it('s', 40.0), it('p', 200.0), it('a', 300.0)];
+        for align in Align::ALL {
+            let v = arrange(&items, 572.0, 8.0, 8.0, *align, (true, false));
+            assert!(even(&v) && v[0].x == 8.0, "{align:?} {v:?}");
+            // Without room for all, it is one row again.
+            assert_eq!(arrange(&items, 500.0, 8.0, 8.0, *align, (true, false)), row(&items, 500.0, 8.0));
+        }
+    }
+    #[test]
+    fn who_stands_apart_only_moves_when_it_has_to() {
+        let r = arrange(&[it('s', 40.0), it('p', 200.0), it('a', 300.0)], 1200.0, 8.0, 8.0, Align::Spread, (true, false));
+        let p = grow(&r, 'p', 400.0, 0.5, 1200.0, 8.0, 8.0);
+        assert_eq!((p[0], p[2]), (r[0], r[2]));
+        let p = grow(&r, 'p', 900.0, 0.5, 1200.0, 8.0, 8.0);
+        assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "p", "no room beside it");
     }
     #[test]
     fn overflow_keeps_room_for_more() {

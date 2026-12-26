@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// Where the islands stand along the bar. `Spread`: from one side to the other, with the same space between all.
+    Align { Center, Left, Right, Spread }
+);
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -105,6 +109,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    Start,
 }
 
 impl Island {
@@ -122,10 +127,11 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Start,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// Start, the pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Start | Island::Pill | Island::Apps | Island::Status)
     }
 }
 
@@ -184,6 +190,7 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub align: Align,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -340,7 +347,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            align: Align::Center,
+            order: vec![Start, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -450,7 +458,7 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX), (Island::Start, 0)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
@@ -514,11 +522,20 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
-        c.bar.order.rotate_left(1);
+        c.bar.order.rotate_left(2);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn start_comes_first_until_it_is_moved() {
+        // A file from before Start was an island of its own.
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        assert_eq!((c.bar.order[0], c.bar.align), (Island::Start, Align::Center));
+        let c = Config::parse("[bar]\nalign = \"spread\"\norder = [\"status\", \"pill\", \"start\", \"apps\"]");
+        assert_eq!((c.bar.order[2], c.bar.align), (Island::Start, Align::Spread));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn languages_round_trip() {
@@ -533,7 +550,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Start, Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

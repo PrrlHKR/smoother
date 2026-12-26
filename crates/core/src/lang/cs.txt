@@ -290,6 +290,11 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Umístění na obrazovce
 Bottom = Dole
 Top = Nahoře
+Alignment = Zarovnání
+On the left = Vlevo
+Centred = Na střed
+On the right = Vpravo
+Spread out = Rozprostřít
 On every screen = Na každé obrazovce
 Open apps = Otevřené aplikace
 On the bar of each screen = Na liště každé obrazovky

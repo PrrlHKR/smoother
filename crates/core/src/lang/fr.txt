@@ -290,6 +290,11 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Position à l'écran
 Bottom = Bas
 Top = Haut
+Alignment = Alignement
+On the left = À gauche
+Centred = Au centre
+On the right = À droite
+Spread out = Réparti
 On every screen = Sur tous les écrans
 Open apps = Applications ouvertes
 On the bar of each screen = Sur la barre de chaque écran

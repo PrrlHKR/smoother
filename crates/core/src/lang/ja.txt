@@ -292,6 +292,11 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 画面での位置
 Bottom = 下
 Top = 上
+Alignment = 配置
+On the left = 左
+Centred = 中央
+On the right = 右
+Spread out = 均等
 On every screen = すべての画面に表示
 Open apps = 開いているアプリ
 On the bar of each screen = 各画面のバーに表示

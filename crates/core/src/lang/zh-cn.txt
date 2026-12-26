@@ -292,6 +292,11 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 屏幕位置
 Bottom = 底部
 Top = 顶部
+Alignment = 对齐方式
+On the left = 靠左
+Centred = 居中
+On the right = 靠右
+Spread out = 均匀分布
 On every screen = 在所有显示器上显示
 Open apps = 已打开的应用
 On the bar of each screen = 在各屏幕的栏上显示

@@ -179,6 +179,7 @@ macro_rules! picks {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
+        Island::Start => tr("Start"),
         Island::Status => tr("Clock and status"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
@@ -240,6 +241,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(
+                tr("Alignment"),
+                "",
+                picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centred") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
+            );
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
