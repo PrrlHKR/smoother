@@ -34,6 +34,7 @@ pub mod g {
     pub const PIN: char = '\u{E718}';
     pub const UNPIN: char = '\u{E77A}';
     pub const CLOSE: char = '\u{E711}';
+    pub const MOVE: char = '\u{E7C2}';
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
@@ -112,6 +113,8 @@ pub struct Spot {
     pub role: Role,
     /// Corner radius of the hover highlight; `None`: no highlight.
     pub glow: Option<f32>,
+    /// The part of it that lights up instead, in a color of its own.
+    pub mark: Option<(Rect, Color)>,
     /// A slider's value.
     pub value: f32,
     /// Shown in a bubble while hovering.
@@ -141,6 +144,8 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// An icon that stays above the light of what it is on.
+    Glyph(char, Color),
     /// What a shiny floor shows of an icon. As wide as the icon, and as high as the floor is deep.
     Mirror(Rc<Bitmap>),
     /// The mark of Start.
@@ -154,6 +159,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Glyph(a, x), Drawn::Glyph(b, y)) => a == b && x == y,
             (Drawn::Mirror(a), Drawn::Mirror(b)) => Rc::ptr_eq(a, b),
             (Drawn::Mark, Drawn::Mark) => true,
             (Drawn::Orb(a), Drawn::Orb(b)) => a == b,
@@ -240,6 +246,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             detail: String::new(),
             role: Role::Button,
             glow: Some(glow),
+            mark: None,
             value: 0.0,
             tip: None,
             drag: None,
@@ -414,6 +421,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Glyph(g, col) => p.icon(*g, r, r.h * 0.5, *col),
         Drawn::Orb(lit) => orb(p, r, *lit),
         Drawn::Mirror(b) => p.image_mirrored(b, rect(r.x, r.y, r.w, r.w), 0.38),
         // Four drops around a point.

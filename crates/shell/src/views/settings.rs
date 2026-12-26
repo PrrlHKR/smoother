@@ -161,6 +161,14 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    /// Where the islands of a screen are.
+    fn picture(&mut self, bar: &Bar, screen: &str) {
+        let r = self.a.cut_top(216.0).inset(0.0, 3.0);
+        if !self.dry {
+            self.ui.p.fill(r, ROW_RADIUS, self.ui.c.card);
+            super::arrange::picture(self.ui, r.center(352.0, 190.0), bar, screen);
+        }
+    }
     fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
@@ -240,17 +248,53 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            let now = cfg.bar.layout();
-            let to = |l: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(l)) };
+            let all: Vec<String> = st.bars.iter().map(|s| s.1.clone()).collect();
+            let screen = st.bar_screen.clone().filter(|s| all.contains(s)).or_else(|| all.first().cloned()).unwrap_or_default();
+            // The bar of the chosen screen.
+            let bar = st.bars.iter().find(|s| s.1 == screen).map_or(&cfg.bar, |s| st.bar_on(s.0));
+            if all.len() > 1 {
+                let label = |i: usize, s: &str| {
+                    let n: String = s.chars().skip_while(|c| !c.is_ascii_digit()).collect();
+                    if i == 0 {
+                        format!("{} ({n})", tr("Main"))
+                    } else {
+                        n
+                    }
+                };
+                let items: Vec<_> = all.iter().enumerate().map(|(i, s)| (label(i, s), *s == screen, Act::BarScreen(s.clone()))).collect();
+                l.choose(tr("Screen"), "", &items);
+                l.choose(tr("Islands"), "", &super::arrange::choice(&screen, cfg.bar.own.contains_key(&screen)));
+            }
+            l.picture(bar, &screen);
+            l.button(tr("Move islands"), tr("Drag them, take them away or add them"), tr("Move"), Act::Open(What::Arrange));
+            let now = bar.layout();
+            let set = |f: fn(&mut Bar)| super::arrange::change(&screen, f);
+            let to = |l: Layout| super::arrange::change(&screen, move |b| b.arrange(l));
             let ways = [(tr("One bar"), Layout::Row), (tr("Monitors on top"), Layout::Monitors), (tr("Greeting on top"), Layout::Greeting)];
             l.pick(tr("Layout"), "", &ways.map(|(n, l)| (n, now == Some(l), to(l))));
             l.note(tr("Drag an island to any edge of the screen to change it"));
-            if !cfg.bar.split() {
-                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
+            if !bar.split() {
+                let e = bar.edge;
+                l.pick(
+                    tr("Place on the screen"),
+                    "",
+                    &[
+                        (tr("Bottom"), e == Edge::Bottom, set(|b| b.edge = Edge::Bottom)),
+                        (tr("Top"), e == Edge::Top, set(|b| b.edge = Edge::Top)),
+                        (tr("Left"), e == Edge::Left, set(|b| b.edge = Edge::Left)),
+                        (tr("Right"), e == Edge::Right, set(|b| b.edge = Edge::Right)),
+                    ],
+                );
+                let al = bar.align;
                 l.pick(
                     tr("Alignment"),
                     "",
-                    picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centered") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
+                    &[
+                        (tr("On the left"), al == Align::Left, set(|b| b.align = Align::Left)),
+                        (tr("Centered"), al == Align::Center, set(|b| b.align = Align::Center)),
+                        (tr("On the right"), al == Align::Right, set(|b| b.align = Align::Right)),
+                        (tr("Spread out"), al == Align::Spread, set(|b| b.align = Align::Spread)),
+                    ],
                 );
             }
             l.pick(tr("Start button"), "", picks!(cfg.bar.start_button, bar.start_button; tr("Glass orb") => StartButton::Orb, smooth_core::APP => StartButton::Mark));
@@ -281,31 +325,15 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            let all: Vec<String> = st.bars.iter().map(|s| s.1.clone()).collect();
-            let screen = st.bar_screen.clone().filter(|s| all.contains(s)).or_else(|| all.first().cloned()).unwrap_or_default();
-            if all.len() > 1 {
-                let label = |i: usize, s: &str| {
-                    let n: String = s.chars().skip_while(|c| !c.is_ascii_digit()).collect();
-                    if i == 0 {
-                        format!("{} ({n})", tr("Main"))
-                    } else {
-                        n
-                    }
-                };
-                let items: Vec<_> = all.iter().enumerate().map(|(i, s)| (label(i, s), *s == screen, Act::BarScreen(s.clone()))).collect();
-                l.choose(tr("Screen"), tr("Each has its own islands"), &items);
-            }
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
-                if i == Island::Tray && (all.len() < 2 || !cfg.bar.order.contains(&i)) {
+                if i == Island::Tray && (all.len() < 2 || !bar.order.contains(&i)) {
                     // It comes with the first icon that is chosen for it.
                     continue;
                 }
-                let on = cfg.bar.shows(i, &screen);
-                let (screen, all) = (screen.clone(), all.clone());
-                let f = move |c: &mut Config| if all.is_empty() { c.bar.show_everywhere(i, !on) } else { c.bar.show(i, &screen, !on, &all) };
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(f)));
+                let on = bar.shows(i, &screen);
+                l.switch(island_name(i), "", on, Act::Set(super::arrange::change(&screen, move |b| b.show_everywhere(i, !on))));
             }
-            if cfg.bar.order.contains(&Island::Disk) {
+            if cfg.bar.has(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
@@ -463,8 +491,8 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.show_everywhere(Island::Ai, !on))));
+            let on = cfg.bar.has(Island::Ai);
+            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.show_in_all(Island::Ai, !on))));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }

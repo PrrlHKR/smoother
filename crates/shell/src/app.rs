@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Dock, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Bar, Config, DiskShows, Dock, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -33,6 +33,8 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// How long the handles stay on the islands with nothing being moved.
+const ARRANGE: u64 = 30_000;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -59,6 +61,8 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    /// Nobody has moved an island for a while.
+    Arrange,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -439,6 +443,15 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.trim_sides();
+        let arranging = self.panel() == Some(&What::Arrange);
+        if arranging != self.st.arranging {
+            self.st.arranging = arranging;
+            self.cancel(Tick::Arrange);
+            self.arrange_later();
+            self.dirty = topic::ALL;
+            // The bar comes out for it, on every screen.
+            self.look_around();
+        }
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -502,7 +515,7 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && Island::ALL.iter().any(|i| measured(i) && self.st.cfg.bar.has(*i));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -573,7 +586,7 @@ impl App {
                     _ => None,
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = bar && self.st.cfg.bar.has(Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -627,6 +640,12 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Arrange => match self.panel() {
+                // Something is still held.
+                Some(What::Arrange) if self.shown.held.is_some() => self.arrange_later(),
+                Some(What::Arrange) => self.close(true),
+                _ => {}
+            },
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
@@ -684,7 +703,7 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.has(Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1276,6 +1295,7 @@ impl App {
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
         self.st.bars = self.screens.iter().map(|s| (s.m.id, s.m.name.clone())).collect();
+        self.st.sort_sets();
         let large = self.screens.iter().any(|s| s.scale > 1.55);
         // A dock shows them larger, and larger still under the pointer.
         let px = if self.st.cfg.bar.dock != Dock::Island {
@@ -1568,7 +1588,7 @@ impl App {
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                used: self.st.arranging || panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
@@ -2159,6 +2179,17 @@ impl App {
 
     // Settings and files.
 
+    /// Change the islands of a screen: its own, or those it shares.
+    pub fn set_bar(&mut self, monitor: isize, f: impl FnOnce(&mut Bar)) {
+        let screen = self.st.screen_name(monitor).to_string();
+        self.set(|c| c.bar.change(&screen, f));
+    }
+    /// Moving islands ends by itself some time after the last change.
+    pub fn arrange_later(&mut self) {
+        if self.st.arranging {
+            self.later(Tick::Arrange, ARRANGE);
+        }
+    }
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
@@ -2168,6 +2199,13 @@ impl App {
         if was == now {
             return;
         }
+        self.st.sort_sets();
+        self.arrange_later();
+        let edges = |b: &Bar| -> Vec<Edge> {
+            let one = |b: &Bar| Island::ALL.iter().map(|i| b.edge_of(*i)).collect::<Vec<_>>();
+            self.st.bars.iter().flat_map(|s| b.on(&s.1).map_or_else(|| one(b), |b| one(&b))).collect()
+        };
+        let moved = edges(&was.bar) != edges(&now.bar);
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language {
@@ -2180,8 +2218,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || Island::ALL.iter().any(|i| was.bar.edge_of(*i) != now.bar.edge_of(*i)) || was.bar.all_screens != now.bar.all_screens || was.bar.dock != now.bar.dock
-        {
+        if was.general.size != now.general.size || moved || was.bar.all_screens != now.bar.all_screens || was.bar.dock != now.bar.dock {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2196,7 +2233,13 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
-        } else if was.bar.spots != now.bar.spots || was.bar.dock != now.bar.dock || was.bar.edge != now.bar.edge || was.bar.off != now.bar.off || was.bar.order.len() != now.bar.order.len() {
+        } else if was.bar.own != now.bar.own
+            || was.bar.spots != now.bar.spots
+            || was.bar.dock != now.bar.dock
+            || was.bar.edge != now.bar.edge
+            || was.bar.off != now.bar.off
+            || was.bar.order.len() != now.bar.order.len()
+        {
             self.reserve();
         }
         if !now.alerts.shots || !now.feeds.clipboard {

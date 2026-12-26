@@ -268,6 +268,8 @@ pub struct Bar {
     pub off: BTreeMap<String, Vec<Island>>,
     /// Islands with a place of their own. The others stay together at `edge`.
     pub spots: BTreeMap<Island, Spot>,
+    /// Screens with a set of their own, by the names Windows has for them. The others share the one above.
+    pub own: BTreeMap<String, Own>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -292,15 +294,79 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
 }
 
+/// Which islands a screen has, and where.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own {
+    pub edge: Edge,
+    pub align: Align,
+    pub order: Vec<Island>,
+    pub spots: BTreeMap<Island, Spot>,
+}
+
+impl Bar {
+    /// The bar as a screen with its own set has it.
+    pub fn on(&self, screen: &str) -> Option<Bar> {
+        let o = self.own.get(screen)?.clone();
+        Some(Bar { edge: o.edge, align: o.align, order: o.order, spots: o.spots, off: BTreeMap::new(), own: BTreeMap::new(), ..self.clone() })
+    }
+    /// Change the set a screen has: its own, or the one it shares.
+    pub fn change(&mut self, screen: &str, f: impl FnOnce(&mut Bar)) {
+        let Some(mut b) = self.on(screen) else { return f(self) };
+        f(&mut b);
+        let own = Own { edge: b.edge, align: b.align, order: std::mem::take(&mut b.order), spots: std::mem::take(&mut b.spots) };
+        self.own.insert(screen.into(), own);
+        let was = std::mem::take(self);
+        *self = Bar { edge: was.edge, align: was.align, order: was.order, spots: was.spots, off: was.off, own: was.own, ..b };
+    }
+    /// Give a screen a set of its own, which begins as what it shows now, or let it share again.
+    pub fn part(&mut self, screen: &str, own: bool) {
+        if !own {
+            self.own.remove(screen);
+        } else if !self.own.contains_key(screen) {
+            let order = self.order.iter().copied().filter(|i| self.shows(*i, screen)).collect();
+            self.own.insert(screen.into(), Own { edge: self.edge, align: self.align, order, spots: self.spots.clone() });
+        }
+        self.off.remove(screen);
+    }
+    /// Whether an island is on any screen.
+    pub fn has(&self, i: Island) -> bool {
+        self.order.contains(&i) || self.own.values().any(|o| o.order.contains(&i))
+    }
+    /// Show or hide an island in every set there is.
+    pub fn show_in_all(&mut self, i: Island, on: bool) {
+        self.show_everywhere(i, on);
+        for o in self.own.values_mut() {
+            if !on {
+                o.order.retain(|x| *x != i);
+            } else if !o.order.contains(&i) {
+                o.order.push(i);
+            }
+        }
+    }
+    /// What every bar has, once.
+    fn complete(order: &mut Vec<Island>) {
+        let mut seen = std::collections::HashSet::new();
+        order.retain(|i| seen.insert(*i));
+        for (must, at) in [(Island::Pill, order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX), (Island::Start, 0)] {
+            if !order.contains(&must) {
+                order.insert(at.min(order.len()), must);
+            }
+        }
+    }
+}
+
 impl Bar {
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
+            for order in self.own.values_mut().map(|o| &mut o.order).chain([&mut self.order]) {
+                if !order.contains(&Island::Tray) {
+                    let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+                    order.insert(at, Island::Tray);
+                }
             }
         }
     }
@@ -539,6 +605,7 @@ impl Default for Bar {
             order: vec![Start, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             off: BTreeMap::new(),
             spots: BTreeMap::new(),
+            own: BTreeMap::new(),
             all_screens: true,
             apps_on: AppsOn::Own,
             floating_panels: false,
@@ -647,13 +714,7 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
-        let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX), (Island::Start, 0)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
-        }
+        self.bar.own.values_mut().map(|o| &mut o.order).chain([&mut self.bar.order]).for_each(Bar::complete);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -694,6 +755,27 @@ mod tests {
         assert_eq!(b.order, before.order, "everything is back in its place");
         b.spots.insert(Island::Pill, Spot::TopRight);
         assert_eq!((b.layout(), b.edge_of(Island::Pill), b.edge_of(Island::Apps), b.along(Island::Pill)), (None, Edge::Top, Edge::Bottom, Align::Right));
+    }
+    #[test]
+    fn a_screen_can_have_a_set_of_its_own() {
+        let mut b = Bar::default();
+        b.off.insert("b".into(), vec![Island::Cpu]);
+        assert!(b.on("b").is_none());
+        b.part("b", true);
+        assert!(b.off.is_empty() && !b.on("b").unwrap().order.contains(&Island::Cpu), "it begins as what was there");
+        let shared = b.order.clone();
+        b.change("b", |b| b.arrange(Layout::Greeting));
+        b.change("b", |b| b.show_everywhere(Island::Github, true));
+        assert_eq!((b.on("b").unwrap().layout(), b.layout(), &b.order), (Some(Layout::Greeting), Some(Layout::Row), &shared));
+        assert!(b.dock == Dock::Shelf, "the rest is the same for all");
+        assert!(b.has(Island::Github) && b.on("b").unwrap().shows(Island::Github, "b"));
+        b.change("a", |b| b.spots.clear());
+        assert!(b.on("b").unwrap().split());
+        assert_eq!(Config::parse(&toml::to_string_pretty(&Config { bar: b.clone(), ..Default::default() }).unwrap()).bar, b);
+        b.show_in_all(Island::Github, false);
+        assert!(!b.has(Island::Github));
+        b.part("b", false);
+        assert!(b.own.is_empty());
     }
     #[test]
     fn each_screen_has_its_own_islands() {

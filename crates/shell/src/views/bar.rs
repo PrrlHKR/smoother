@@ -81,69 +81,69 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 /// How the apps are shown. A shelf needs something to stand on, so elsewhere than at the bottom it is the flat one.
-pub fn dock(st: &State) -> Dock {
+pub fn dock(st: &State, m: isize) -> Dock {
     match st.cfg.bar.dock {
-        Dock::Shelf if st.cfg.bar.edge_of(Island::Apps) != Edge::Bottom => Dock::Modern,
+        Dock::Shelf if st.bar_on(m).edge_of(Island::Apps) != Edge::Bottom => Dock::Modern,
         d => d,
     }
 }
-fn app_icon(st: &State) -> f32 {
-    st.cfg.bar.icon_size * if dock(st) == Dock::Island { 1.0 } else { 1.6 }
+fn app_icon(st: &State, m: isize) -> f32 {
+    st.cfg.bar.icon_size * if dock(st, m) == Dock::Island { 1.0 } else { 1.6 }
 }
 /// The room of one app.
-pub fn slot(st: &State) -> f32 {
-    if dock(st) == Dock::Island {
+pub fn slot(st: &State, m: isize) -> f32 {
+    if dock(st, m) == Dock::Island {
         SLOT
     } else {
-        (app_icon(st) + 10.0).round()
+        (app_icon(st, m) + 10.0).round()
     }
 }
 /// What is left free beside the apps.
-pub fn pad(st: &State) -> f32 {
-    match dock(st) {
+pub fn pad(st: &State, m: isize) -> f32 {
+    match dock(st, m) {
         Dock::Island => 5.0,
         Dock::Shelf => 22.0,
         Dock::Modern => 8.0,
     }
 }
-pub fn apps_h(st: &State) -> f32 {
-    match dock(st) {
+pub fn apps_h(st: &State, m: isize) -> f32 {
+    match dock(st, m) {
         Dock::Island => H,
-        Dock::Shelf => (app_icon(st) + FRONT).round(),
-        Dock::Modern => (app_icon(st) + 19.0).round(),
+        Dock::Shelf => (app_icon(st, m) + FRONT).round(),
+        Dock::Modern => (app_icon(st, m) + 19.0).round(),
     }
 }
 /// How far a name stays away from the app under the pointer, which grows.
-pub fn reach(st: &State) -> f32 {
-    if dock(st) == Dock::Island {
+pub fn reach(st: &State, m: isize) -> f32 {
+    if dock(st, m) == Dock::Island {
         19.0
     } else {
-        app_icon(st) * 0.65 + 8.0
+        app_icon(st, m) * 0.65 + 8.0
     }
 }
 
 /// Whether an island stands in a column. What only comes up for a moment and is mostly words lies there as well.
-pub fn tall(st: &State, i: Island) -> bool {
-    st.cfg.bar.edge_of(i).upright() && (i != Island::Pill || !matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Code | Pill::Volume))
+pub fn tall(st: &State, m: isize, i: Island) -> bool {
+    st.bar_on(m).edge_of(i).upright() && (i != Island::Pill || !matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Code | Pill::Volume))
 }
 /// How wide an island in a column is.
-fn across(st: &State, i: Island) -> f32 {
+fn across(st: &State, m: isize, i: Island) -> f32 {
     match i {
-        Island::Apps if dock(st) == Dock::Island => COLUMN,
-        Island::Apps => apps_h(st),
+        Island::Apps if dock(st, m) == Dock::Island => COLUMN,
+        Island::Apps => apps_h(st, m),
         Island::Start | Island::ShowDesktop => H,
         _ => COLUMN,
     }
 }
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    if tall(st, i) {
-        let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: across(st, i), tall: true };
+    if tall(st, ctx.monitor, i) {
+        let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: across(st, ctx.monitor, i), tall: true };
         island(&mut f, st, ctx, i);
         return (f.h, f.x.ceil());
     }
     let h = match i {
         Island::Pill => pill_height(st),
-        Island::Apps => apps_h(st),
+        Island::Apps => apps_h(st, ctx.monitor),
         _ => H,
     };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, tall: false };
@@ -172,9 +172,12 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    let tall = tall(st, i);
+    let tall = tall(st, ctx.monitor, i);
     let h = if tall { ui.p.area().w } else { h };
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, tall }, st, ctx, i);
+    if st.arranging {
+        super::arrange::handles(ui, i);
+    }
 }
 
 /// What an island says, in words.
@@ -592,14 +595,15 @@ fn shelf(ui: &Ui) {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    let (dock, icon, slot) = (dock(st), app_icon(st), slot(st));
+    let (dock, icon, slot) = (dock(st, ctx.monitor), app_icon(st, ctx.monitor), slot(st, ctx.monitor));
     if let (Dock::Shelf, Some(ui)) = (dock, &f.ui) {
         shelf(ui);
     }
     let tall = f.tall;
     // Which side of an app is towards the edge of the screen.
-    let right = st.cfg.bar.edge_of(Island::Apps) == Edge::Right;
-    let gap = |f: &mut Flow| f.x += pad(st);
+    let edge = st.bar_on(ctx.monitor).edge_of(Island::Apps);
+    let (right, over) = (edge == Edge::Right, edge == Edge::Top);
+    let gap = |f: &mut Flow| f.x += pad(st, ctx.monitor);
     gap(f);
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
@@ -621,8 +625,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.pic = s.drag.clone();
             let top = match dock {
                 _ if tall => r.cy() - icon / 2.0,
-                Dock::Island => r.cy() - icon / 2.0 - 1.0,
+                Dock::Island => r.cy() - icon / 2.0 + if over { 1.0 } else { -1.0 },
                 Dock::Shelf => 0.0,
+                Dock::Modern if over => r.bottom() - 8.0 - icon,
                 Dock::Modern => 8.0,
             };
             let left = match dock {
@@ -656,7 +661,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                // A dock has a light under what runs, however many windows that has.
+                // A dock has a light at what runs, however many windows that has. It is always towards the edge of the screen.
+                let y = |h: f32, off: f32| if over { r.y + off - h } else { r.bottom() - off };
                 let (at, col) = match dock {
                     _ if tall => {
                         let (thick, long, col) = match dock {
@@ -666,9 +672,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                         let x = if right { r.right() - 3.5 - thick } else { r.x + 3.5 };
                         (rect(x, r.cy() - long / 2.0, thick, long), col)
                     }
-                    Dock::Island => (rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), col),
+                    Dock::Island => (rect(r.cx() - w / 2.0, y(3.4, 6.0), w, 3.4), col),
                     Dock::Shelf => (rect(r.cx() - 4.0, r.bottom() - 5.0, 8.0, 4.0), if alert { c.warn } else { smooth_core::color::rgb(0xbfeaff) }),
-                    Dock::Modern => (rect(r.cx() - 2.0, r.bottom() - 7.5, 4.0, 4.0), if alert || on { col } else { c.dim }),
+                    Dock::Modern => (rect(r.cx() - 2.0, y(4.0, 7.5), 4.0, 4.0), if alert || on { col } else { c.dim }),
                 };
                 ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: at, draw: Drawn::Dot(col), magnify: false });
             }

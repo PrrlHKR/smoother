@@ -278,6 +278,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
+        "arrange" => {
+            st.arranging = true;
+            st.code = None;
+            What::Arrange
+        }
+        "dock-top" | "apps-top" => {
+            st.cfg.bar.edge = Edge::Top;
+            if name == "dock-top" {
+                st.cfg.bar.dock = smooth_core::config::Dock::Modern;
+            }
+            st.code = None;
+            return Some(vec![]);
+        }
+        "arrange-bar" => {
+            st.arranging = true;
+            st.code = None;
+            return Some(vec![]);
+        }
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
@@ -427,7 +445,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, 0, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -523,7 +541,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
-        None if st.cfg.bar.split() => (ctx.w, ctx.h),
+        None if st.cfg.bar.split() || st.cfg.bar.edge != Edge::Bottom => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
@@ -542,15 +560,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    if !views::bare(st, &what) {
-                        glass(p, st, r, views::radius(st, &what, r.h));
+                    if !views::bare(st, 0, &what) {
+                        glass(p, st, r, views::radius(st, 0, &what, r.h));
                     }
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(st, x, r.h));
+                glass(p, st, r, views::radius(st, 0, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }

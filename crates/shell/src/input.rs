@@ -150,7 +150,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x, y);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && (self.shown.panel.is_none() || self.st.arranging) => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -586,6 +586,8 @@ impl App {
                             self.dirty |= topic::SEARCH;
                         }
                         let act = match (&spot.alt, slot) {
+                            // What is being moved has no menu.
+                            (Act::None, _) if self.st.arranging => Act::None,
                             (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
                             (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
@@ -694,7 +696,7 @@ impl App {
     }
 
     fn drag_app(&mut self, n: usize, x: f32, y: f32) {
-        let upright = self.st.cfg.bar.edge_of(Island::Apps).upright();
+        let upright = self.st.bar_on(self.screens[n].m.id).edge_of(Island::Apps).upright();
         let x = if upright { y } else { x };
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
@@ -725,8 +727,9 @@ impl App {
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32) {
-        let (ctx, edge) = (self.screens[n].ctx, self.st.cfg.bar.edge_of(i));
+        let (ctx, edge) = (self.screens[n].ctx, self.st.bar_on(self.screens[n].m.id).edge_of(i));
         let out = away(ctx, edge, x, y) > PULLED;
+        self.arrange_later();
         self.shown.held = Some(Lifted { island: i, x, y, out });
         self.dirty |= topic::VIEW;
         if !out {
@@ -737,7 +740,7 @@ impl App {
     fn drop_island(&mut self, n: usize, i: Island) {
         self.dirty |= topic::VIEW;
         let Some(l) = self.shown.held.take() else { return };
-        let bar = &self.st.cfg.bar;
+        let bar = self.st.bar_on(self.screens[n].m.id);
         if !l.out && !bar.split() {
             return;
         }
@@ -763,25 +766,27 @@ impl App {
             _ => Align::Center,
         };
         self.sort_island(n, i, at, edge);
-        self.set(|c| {
-            c.bar.spots.insert(i, Spot::new(edge, along));
+        self.set_bar(self.screens[n].m.id, |b| {
+            b.spots.insert(i, Spot::new(edge, along));
             // Back where it would be anyway.
-            if c.bar.spots.iter().all(|(o, s)| s.edge() == c.bar.edge && s.along() == Align::Center && c.bar.align == Align::Center && !matches!(o, Island::Start | Island::ShowDesktop)) {
-                c.bar.spots.clear();
+            if b.spots.iter().all(|(o, s)| s.edge() == b.edge && s.along() == Align::Center && b.align == Align::Center && !matches!(o, Island::Start | Island::ShowDesktop)) {
+                b.spots.clear();
             }
         });
     }
     fn sort_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
         // The first island to the right of the pointer, or below it, comes after it.
-        let bar = &self.st.cfg.bar;
+        let monitor = self.screens[n].m.id;
+        let bar = self.st.bar_on(monitor);
         let middle = |r: Rect| if edge.upright() { r.cy() } else { r.cx() };
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
+        let was = self.st.bar_on(monitor).order.clone();
+        let mut order = was.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
         order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        if order != was {
+            self.set_bar(monitor, |b| b.order = order);
         }
     }
 

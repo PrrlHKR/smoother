@@ -1,4 +1,5 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+pub mod arrange;
 pub mod bar;
 pub mod classic;
 pub mod clips;
@@ -63,6 +64,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
+        What::Arrange => tr("Move islands").into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) | What::Side(..) => tr("Menu").into(),
@@ -78,7 +80,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop | I::Start) => 0,
+        // They change only while islands are being moved.
+        What::Island(I::ShowDesktop | I::Start) => VIEW,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -101,6 +104,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Side(..) => ICONS | APPS | VIEW,
         What::Tip(_) => 0,
+        What::Arrange => VIEW,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }
@@ -176,6 +180,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
+        What::Arrange => arrange::size(st),
     }
 }
 
@@ -189,19 +194,19 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 }
 
 /// The shelf of a dock draws a pane of its own.
-pub fn bare(st: &State, w: &What) -> bool {
+pub fn bare(st: &State, m: isize, w: &What) -> bool {
     use smooth_core::config::{Dock, Island};
-    *w == What::Island(Island::Apps) && bar::dock(st) == Dock::Shelf
+    *w == What::Island(Island::Apps) && bar::dock(st, m) == Dock::Shelf
 }
 /// Corner radius of the glass.
-pub fn radius(st: &State, w: &What, h: f32) -> f32 {
+pub fn radius(st: &State, m: isize, w: &What, h: f32) -> f32 {
     use smooth_core::config::Island as I;
     use smooth_core::config::{Dock, Island};
     match w {
-        What::Island(Island::Apps) if bar::dock(st) == Dock::Shelf => 0.0,
-        What::Island(Island::Apps) if bar::dock(st) == Dock::Modern => 18.0,
+        What::Island(Island::Apps) if bar::dock(st, m) == Dock::Shelf => 0.0,
+        What::Island(Island::Apps) if bar::dock(st, m) == Dock::Modern => 18.0,
         What::Island(I::Start | I::ShowDesktop) => h / 2.0,
-        What::Island(i) if bar::tall(st, *i) => 20.0,
+        What::Island(i) if bar::tall(st, m, *i) => 20.0,
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) | What::Side(..) => 18.0,
         What::Carried(_) => 15.0,
@@ -235,6 +240,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
+        What::Arrange => arrange::draw(ui),
     }
 }
 

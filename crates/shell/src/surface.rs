@@ -506,8 +506,8 @@ impl Page {
                         holder.SetCenterPoint(Vector3 { X: ground.0, Y: ground.1, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             let v = holder.cast()?;
-                            let axis = if cx.st.cfg.bar.edge_of(Island::Apps).upright() { 'Y' } else { 'X' };
-                            match views::bar::dock(cx.st) {
+                            let axis = if cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps).upright() { 'Y' } else { 'X' };
+                            match views::bar::dock(cx.st, cx.ctx.monitor) {
                                 Dock::Island => cx.lens.attach(&v, 92.0 * k, GROWTH, 0.0, axis)?,
                                 _ => cx.lens.attach(&v, 3.2 * r.w, DOCK_GROWTH, DOCK_ASIDE, axis)?,
                             }
@@ -556,7 +556,7 @@ impl Page {
 
     /// The side of a picture that is towards the edge of the screen. Only the apps stand on anything.
     fn ground(&self, cx: &Cx, r: Rect) -> (f32, f32) {
-        match cx.st.cfg.bar.edge_of(Island::Apps) {
+        match cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps) {
             Edge::Bottom => (r.w / 2.0, r.h),
             Edge::Top => (r.w / 2.0, 0.0),
             Edge::Left => (0.0, r.h / 2.0),
@@ -571,8 +571,8 @@ impl Page {
             self.poke(cx, crate::views::bar::LIT, p)?;
         }
         let edge = match live.sprite.draw {
-            Drawn::Mark | Drawn::Orb(_) => cx.st.cfg.bar.edge_of(Island::Start),
-            _ => cx.st.cfg.bar.edge_of(Island::Apps),
+            Drawn::Mark | Drawn::Orb(_) => cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Start),
+            _ => cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps),
         };
         let up = if edge == Edge::Top { -cx.scale } else { cx.scale };
         let v: Visual = l.visual.cast()?;
@@ -588,7 +588,7 @@ impl Page {
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let edge = cx.st.cfg.bar.edge_of(Island::Apps);
+        let edge = cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps);
         let down = if matches!(edge, Edge::Bottom | Edge::Right) { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
@@ -706,7 +706,9 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         self.light(cx, self.turned || p.is_some())?;
         let k = cx.scale;
-        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
+        let mark = p.and_then(|p| self.spot(p)?.mark);
+        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?)))).map(|(p, r, q)| mark.map_or((p, r, q), |(m, _)| (p, m, m.h / 2.0)));
+        let color = mark.map_or(cx.st.pal.glow, |m| m.1);
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
@@ -723,6 +725,7 @@ impl Page {
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
+                f.color(cx.gfx, color)?;
                 let r = px(r, k);
                 f.go(r, q * k, near(f, r), time)?;
                 done[0] = true;
@@ -730,6 +733,7 @@ impl Page {
             Some((Place::Body(_), r, q)) => {
                 if let Some(b) = &self.body {
                     let r = px(r, k);
+                    b.hover.color(cx.gfx, color)?;
                     b.hover.go(r, q * k, near(&b.hover, r), time)?;
                     done[1] = true;
                 }
@@ -836,13 +840,13 @@ impl Surface {
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
-        s.glass.bare(views::bare(cx.st, what))?;
+        s.glass.bare(views::bare(cx.st, cx.ctx.monitor, what))?;
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(cx.st, &self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(cx.st, cx.ctx.monitor, &self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
@@ -853,7 +857,7 @@ impl Surface {
             change = views::Change::Page;
         }
         if other {
-            self.glass.bare(views::bare(cx.st, what))?;
+            self.glass.bare(views::bare(cx.st, cx.ctx.monitor, what))?;
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
@@ -899,7 +903,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
-        self.glass.bare(views::bare(cx.st, &self.what))?;
+        self.glass.bare(views::bare(cx.st, cx.ctx.monitor, &self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

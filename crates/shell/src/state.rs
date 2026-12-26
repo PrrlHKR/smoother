@@ -47,6 +47,8 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// Next to the islands while they are being moved.
+    Arrange,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -467,6 +469,10 @@ pub struct State {
     pub main: isize,
     /// The screens with a bar, and what Windows calls them.
     pub bars: Vec<(isize, String)>,
+    /// The bars of screens with a set of their own.
+    pub sets: HashMap<isize, smooth_core::config::Bar>,
+    /// The islands are being moved: they have handles, and do nothing else.
+    pub arranging: bool,
     /// The one whose islands the settings show; the first until another is chosen.
     pub bar_screen: Option<String>,
     pub claude_ready: bool,
@@ -557,6 +563,8 @@ impl State {
             monitor: 0,
             main: 0,
             bars: vec![],
+            sets: HashMap::new(),
+            arranging: false,
             bar_screen: None,
             claude_ready: false,
             autostart: false,
@@ -614,6 +622,13 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// The bar as a screen has it: with its own islands, or the shared ones.
+    pub fn bar_on(&self, monitor: isize) -> &smooth_core::config::Bar {
+        self.sets.get(&monitor).unwrap_or(&self.cfg.bar)
+    }
+    pub fn sort_sets(&mut self) {
+        self.sets = self.bars.iter().filter_map(|(m, name)| Some((*m, self.cfg.bar.on(name)?))).collect();
     }
     pub fn screen_name(&self, monitor: isize) -> &str {
         self.bars.iter().find(|s| s.0 == monitor).map_or("", |s| s.1.as_str())
