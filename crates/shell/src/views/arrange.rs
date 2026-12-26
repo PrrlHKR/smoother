@@ -9,7 +9,7 @@ use smooth_core::layout::{arrange, groups, Item};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
-const W: f32 = 560.0;
+const W: f32 = 640.0;
 const CHIP: f32 = 34.0;
 const COLUMNS: usize = 3;
 const BADGE: f32 = 16.0;
