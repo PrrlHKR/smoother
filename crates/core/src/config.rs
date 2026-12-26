@@ -39,6 +39,45 @@ choice!(
     Dock { Island, Shelf, Modern }
 );
 choice!(
+    /// A place of its own for an island: an edge, and where along it.
+    Spot { Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight }
+);
+impl Spot {
+    pub fn new(edge: Edge, along: Align) -> Spot {
+        match (edge, along) {
+            (Edge::Bottom, Align::Left) => Spot::BottomLeft,
+            (Edge::Bottom, Align::Right) => Spot::BottomRight,
+            (Edge::Bottom, _) => Spot::Bottom,
+            (Edge::Top, Align::Left) => Spot::TopLeft,
+            (Edge::Top, Align::Right) => Spot::TopRight,
+            (Edge::Top, _) => Spot::Top,
+        }
+    }
+    pub fn edge(self) -> Edge {
+        match self {
+            Spot::Bottom | Spot::BottomLeft | Spot::BottomRight => Edge::Bottom,
+            Spot::Top | Spot::TopLeft | Spot::TopRight => Edge::Top,
+        }
+    }
+    pub fn along(self) -> Align {
+        match self {
+            Spot::Bottom | Spot::Top => Align::Center,
+            Spot::BottomLeft | Spot::TopLeft => Align::Left,
+            Spot::BottomRight | Spot::TopRight => Align::Right,
+        }
+    }
+}
+/// Ready-made arrangements. Each is a start: islands can be dragged from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// All islands side by side at one edge.
+    Row,
+    /// The dock in the middle, what is measured above it, the clock in the upper corner, the pill in the lower one.
+    Monitors,
+    /// The dock in the middle, the pill above it, the clock in the lower corner. Nothing is measured.
+    Greeting,
+}
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -212,6 +251,8 @@ pub struct Bar {
     pub order: Vec<Island>,
     /// Islands of `order` that some screens go without, by the names Windows has for the screens.
     pub off: BTreeMap<String, Vec<Island>>,
+    /// Islands with a place of their own. The others stay together at `edge`.
+    pub spots: BTreeMap<Island, Spot>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -280,6 +321,79 @@ impl Bar {
             self.order.retain(|x| *x != i);
         } else if !self.order.contains(&i) {
             self.order.push(i);
+        }
+    }
+}
+
+impl Bar {
+    const MEASURED: [Island; 3] = [Island::Disk, Island::Memory, Island::Cpu];
+    /// Whether islands have places of their own.
+    pub fn split(&self) -> bool {
+        !self.spots.is_empty()
+    }
+    pub fn edge_of(&self, i: Island) -> Edge {
+        self.spots.get(&i).map_or(self.edge, |s| s.edge())
+    }
+    /// Where along its edge an island is, once some have places of their own.
+    pub fn along(&self, i: Island) -> Align {
+        match (self.spots.get(&i), self.align) {
+            (Some(s), _) => s.along(),
+            (None, _) if i == Island::Start && self.order.first() == Some(&i) => Align::Left,
+            (None, _) if i == Island::ShowDesktop && self.order.last() == Some(&i) => Align::Right,
+            (None, Align::Spread) => Align::Center,
+            (None, a) => a,
+        }
+    }
+    /// Whether anything is at that edge of a screen.
+    pub fn uses(&self, edge: Edge, screen: &str) -> bool {
+        if self.split() {
+            self.order.iter().any(|i| self.edge_of(*i) == edge && self.shows(*i, screen))
+        } else {
+            self.edge == edge
+        }
+    }
+    fn places(l: Layout) -> BTreeMap<Island, Spot> {
+        let at = |i: &Island| match (l, i) {
+            (_, Island::Start) => Spot::BottomLeft,
+            (_, Island::Apps) => Spot::Bottom,
+            (_, Island::ShowDesktop) => Spot::BottomRight,
+            (Layout::Monitors, Island::Pill) => Spot::BottomRight,
+            (Layout::Monitors, Island::Status | Island::Tray) => Spot::TopRight,
+            (Layout::Monitors, _) | (_, Island::Pill) => Spot::Top,
+            _ => Spot::BottomRight,
+        };
+        if l == Layout::Row {
+            return BTreeMap::new();
+        }
+        Island::ALL.iter().map(|i| (*i, at(i))).collect()
+    }
+    /// The arrangement this is, unless it has been changed.
+    pub fn layout(&self) -> Option<Layout> {
+        let is = |l: &Layout| self.spots == Bar::places(*l) && (*l != Layout::Greeting || !Bar::MEASURED.iter().any(|i| self.order.contains(i)));
+        [Layout::Row, Layout::Monitors, Layout::Greeting].into_iter().find(is)
+    }
+    pub fn arrange(&mut self, l: Layout) {
+        let back = l == Layout::Monitors || self.layout() == Some(Layout::Greeting);
+        // The clock goes into the corner, and later back to where it was.
+        let was = self.layout() == Some(Layout::Greeting);
+        if was != (l == Layout::Greeting) {
+            self.order.retain(|o| *o != Island::Status);
+            let next = if was { Island::Pill } else { Island::ShowDesktop };
+            let at = self.order.iter().position(|o| *o == next).unwrap_or(self.order.len());
+            self.order.insert(at, Island::Status);
+        }
+        self.spots = Bar::places(l);
+        for i in Bar::MEASURED {
+            if l == Layout::Greeting {
+                self.show_everywhere(i, false);
+            } else if back && !self.order.contains(&i) {
+                // Between Start and the rest, where they are from the beginning.
+                let at = self.order.iter().position(|o| !matches!(o, Island::Start | Island::Disk | Island::Memory)).unwrap_or(0);
+                self.order.insert(at, i);
+            }
+        }
+        if l != Layout::Row && self.dock == Dock::Island {
+            self.dock = Dock::Shelf;
         }
     }
 }
@@ -409,6 +523,7 @@ impl Default for Bar {
             programs_aside: false,
             order: vec![Start, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             off: BTreeMap::new(),
+            spots: BTreeMap::new(),
             all_screens: true,
             apps_on: AppsOn::Own,
             floating_panels: false,
@@ -549,6 +664,22 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arrangements_can_be_told_apart_and_left_again() {
+        let before = Bar::default();
+        let mut b = before.clone();
+        assert_eq!(b.layout(), Some(Layout::Row));
+        for l in [Layout::Monitors, Layout::Greeting, Layout::Monitors, Layout::Greeting, Layout::Row] {
+            b.arrange(l);
+            assert_eq!(b.layout(), Some(l));
+            assert_eq!(Config::parse(&toml::to_string_pretty(&Config { bar: b.clone(), ..Default::default() }).unwrap()).bar, b);
+            assert_eq!(b.order.contains(&Island::Cpu), l != Layout::Greeting);
+            assert_eq!((b.uses(Edge::Top, ""), b.uses(Edge::Bottom, "")), (l != Layout::Row, true));
+        }
+        assert_eq!(b.order, before.order, "everything is back in its place");
+        b.spots.insert(Island::Pill, Spot::TopRight);
+        assert_eq!((b.layout(), b.edge_of(Island::Pill), b.edge_of(Island::Apps), b.along(Island::Pill)), (None, Edge::Top, Edge::Bottom, Align::Right));
+    }
     #[test]
     fn each_screen_has_its_own_islands() {
         let all = ["a".to_string(), "b".to_string()];

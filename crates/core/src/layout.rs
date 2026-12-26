@@ -73,6 +73,29 @@ pub fn arrange<K: Copy>(items: &[Item<K>], width: f32, gap: f32, margin: f32, al
     out
 }
 
+/// Three groups on one edge: at both ends, and in the middle of the screen as far as those leave room for it.
+pub fn groups<K: Copy>(items: &[(Item<K>, Align)], width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let of = |a: Align| items.iter().filter(|i| i.1 == a).map(|i| i.0).collect::<Vec<_>>();
+    let (left, mid, right) = (of(Align::Left), items.iter().filter(|i| !matches!(i.1, Align::Left | Align::Right)).map(|i| i.0).collect::<Vec<_>>(), of(Align::Right));
+    let long = |v: &[Item<K>]| v.iter().map(|i| i.w + gap).sum::<f32>();
+    if long(&left) + long(&mid) + long(&right) - gap > width - 2.0 * margin {
+        return row(&[left, mid, right].concat(), width, gap);
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let mut put = |v: &[Item<K>], mut x: f32| {
+        for i in v {
+            out.push(Placed { kind: i.kind, x, w: i.w });
+            x += i.w + gap;
+        }
+    };
+    let end = (width - margin + gap - long(&right)).floor();
+    let from = margin + long(&left);
+    put(&left, margin);
+    put(&mid, ((width - long(&mid) + gap) / 2.0).round().clamp(from, (end - long(&mid)).max(from)));
+    put(&right, end);
+    out
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who stood apart only moves when
 /// it has to, and who no longer fits is left out.
@@ -170,6 +193,15 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn groups_keep_to_their_ends_and_out_of_each_other() {
+        let i = |kind: u8, w: f32, a: Align| (Item { kind, w }, a);
+        let at = |v: &[(Item<u8>, Align)]| groups(v, 1000.0, 10.0, 5.0).iter().map(|p| (p.kind, p.x)).collect::<Vec<_>>();
+        assert_eq!(at(&[i(1, 100.0, Align::Right), i(2, 200.0, Align::Center), i(3, 50.0, Align::Left)]), [(3, 5.0), (2, 400.0), (1, 895.0)]);
+        assert_eq!(at(&[i(1, 500.0, Align::Left), i(2, 200.0, Align::Center)]), [(1, 5.0), (2, 515.0)], "moves over for a long one");
+        assert_eq!(at(&[i(2, 200.0, Align::Center), i(1, 500.0, Align::Right)]), [(2, 285.0), (1, 495.0)]);
+        assert!(at(&[]).is_empty());
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);

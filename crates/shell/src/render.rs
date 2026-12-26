@@ -91,6 +91,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "layout-monitors" | "layout-greeting" => {
+            use smooth_core::config::Layout;
+            st.cfg.bar.arrange(if name == "layout-monitors" { Layout::Monitors } else { Layout::Greeting });
+            return Some(vec![]);
+        }
         "dock-shelf" | "dock-modern" => {
             st.cfg.bar.dock = if name == "dock-shelf" { smooth_core::config::Dock::Shelf } else { smooth_core::config::Dock::Modern };
             return Some(vec![]);
@@ -506,6 +511,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
+        None if st.cfg.bar.split() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);

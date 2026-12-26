@@ -66,7 +66,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 /// How the apps are shown. A shelf needs something to stand on, so at the top of the screen it is the flat one.
 pub fn dock(st: &State) -> Dock {
     match st.cfg.bar.dock {
-        Dock::Shelf if st.cfg.bar.edge == Edge::Top => Dock::Modern,
+        Dock::Shelf if st.cfg.bar.edge_of(Island::Apps) == Edge::Top => Dock::Modern,
         d => d,
     }
 }

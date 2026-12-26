@@ -1,14 +1,14 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::overlay::{Cargo, Lifted, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Align, Bar, Edge, Island, Spot};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -46,6 +46,8 @@ pub enum Grab {
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
+/// How far from its edge an island comes off it.
+const PULLED: f32 = 110.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
@@ -93,8 +95,9 @@ impl App {
         if !self.at_edge(&self.screens[n]) {
             return;
         }
-        let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
-        self.screens[n].touched(&self.st, self.motion, x);
+        let s = &mut self.screens[n];
+        let (x, low) = (s.point(self.last.0 - s.m.x, 0).0, self.last.1 - s.m.y > s.m.h / 2);
+        s.touched(self.motion, x, low);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -145,7 +148,7 @@ impl App {
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
                         self.grab = Grab::Island(i);
-                        self.drag_island(n, i, x);
+                        self.drag_island(n, i, x, y);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -174,7 +177,7 @@ impl App {
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
                 let i = *i;
-                self.drag_island(n, i, x);
+                self.drag_island(n, i, x, y);
             }
             Grab::Window => {}
         }
@@ -599,10 +602,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
-            Grab::Island(..) => {
-                self.shown.held = None;
-                self.dirty |= topic::VIEW;
-            }
+            Grab::Island(i) => self.drop_island(n, i),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -713,11 +713,54 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
+    fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32) {
+        let (h, edge) = (self.screens[n].ctx.h, self.st.cfg.bar.edge_of(i));
+        let out = if edge == Edge::Bottom { h - y } else { y } > PULLED;
+        self.shown.held = Some(Lifted { island: i, x, y, out });
         self.dirty |= topic::VIEW;
+        if !out {
+            self.sort_island(n, i, x, edge);
+        }
+    }
+    /// Let go of an island: pulled off its edge, or in a bar with several groups, it gets a place of its own.
+    fn drop_island(&mut self, n: usize, i: Island) {
+        self.dirty |= topic::VIEW;
+        let Some(l) = self.shown.held.take() else { return };
+        let bar = &self.st.cfg.bar;
+        if !l.out && !bar.split() {
+            return;
+        }
+        let ctx = self.screens[n].ctx;
+        let edge = match bar.edge_of(i) {
+            e if !l.out => e,
+            _ if l.y > ctx.h / 2.0 => Edge::Bottom,
+            _ => Edge::Top,
+        };
+        // Next to others it joins them, on its own the part of the edge counts.
+        let near = |b: &(Island, crate::surface::Surface)| {
+            let half = self.screens[n].surface(Slot::Bar(i)).map_or(0.0, |s| s.rect.w / 2.0);
+            (b.1.rect.x - l.x - half).max(l.x - half - b.1.rect.right())
+        };
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge).map(|b| (near(b), b.0)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let along = match next {
+            Some((d, o)) if d < 40.0 && (bar.split() || bar.align != Align::Spread) => bar.along(o),
+            _ if l.x < ctx.w / 3.0 => Align::Left,
+            _ if l.x > ctx.w * 2.0 / 3.0 => Align::Right,
+            _ => Align::Center,
+        };
+        self.sort_island(n, i, l.x, edge);
+        self.set(|c| {
+            c.bar.spots.insert(i, Spot::new(edge, along));
+            // Back where it would be anyway.
+            if c.bar.spots.iter().all(|(o, s)| s.edge() == c.bar.edge && s.along() == Align::Center && c.bar.align == Align::Center && !matches!(o, Island::Start | Island::ShowDesktop)) {
+                c.bar.spots.clear();
+            }
+        });
+    }
+    fn sort_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
         // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let bar = &self.st.cfg.bar;
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

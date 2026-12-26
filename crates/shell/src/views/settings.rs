@@ -240,12 +240,19 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
-            l.pick(
-                tr("Alignment"),
-                "",
-                picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centered") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
-            );
+            let now = cfg.bar.layout();
+            let to = |l: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(l)) };
+            let ways = [(tr("One bar"), Layout::Row), (tr("Monitors on top"), Layout::Monitors), (tr("Greeting on top"), Layout::Greeting)];
+            l.pick(tr("Layout"), "", &ways.map(|(n, l)| (n, now == Some(l), to(l))));
+            l.note(tr("Drag an island to the top or the bottom to change it"));
+            if !cfg.bar.split() {
+                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+                l.pick(
+                    tr("Alignment"),
+                    "",
+                    picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centered") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
+                );
+            }
             l.pick(tr("Start button"), "", picks!(cfg.bar.start_button, bar.start_button; tr("Glass orb") => StartButton::Orb, smooth_core::APP => StartButton::Mark));
             l.pick(tr("Start menu"), "", picks!(cfg.bar.start_menu, bar.start_menu; tr("Classic") => StartMenu::Classic, tr("Tiles") => StartMenu::Tiles));
             if cfg.bar.start_menu == StartMenu::Classic {
