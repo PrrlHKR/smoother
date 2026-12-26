@@ -2,6 +2,35 @@
 
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
+/// A file manager that can take the place of Explorer on the bar.
+pub const RUSTYFILES: &str = "velopack.rustyfiles";
+
+/// The app that is shown for `id`, where rustyfiles goes by the icon of Explorer.
+pub fn shown_as(id: &str, merged: bool) -> &str {
+    if merged && id.eq_ignore_ascii_case(RUSTYFILES) {
+        EXPLORER
+    } else {
+        id
+    }
+}
+/// The app to start for `id`.
+pub fn started_for(id: &str, merged: bool) -> &str {
+    if merged && id.eq_ignore_ascii_case(EXPLORER) {
+        RUSTYFILES
+    } else {
+        id
+    }
+}
+/// The pins as they are shown: each app once.
+pub fn pins_shown(pins: &[String], merged: bool) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in pins.iter().map(|p| shown_as(p, merged)) {
+        if !out.iter().any(|o| o == p) {
+            out.push(p.into());
+        }
+    }
+    out
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Task {
@@ -179,6 +208,19 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn rustyfiles_goes_by_the_icon_of_explorer() {
+        let pins: Vec<String> = ["a", RUSTYFILES, "b", EXPLORER].map(String::from).into();
+        assert_eq!(pins_shown(&pins, true), ["a", EXPLORER, "b"]);
+        assert_eq!(pins_shown(&pins, false), pins);
+        assert_eq!((shown_as(RUSTYFILES, true), started_for(EXPLORER, true)), (EXPLORER, RUSTYFILES));
+        assert_eq!((shown_as(RUSTYFILES, false), started_for(EXPLORER, false)), (RUSTYFILES, EXPLORER));
+        assert_eq!((shown_as("a", true), started_for("a", true)), ("a", "a"));
+        // Windows of both are one app.
+        let windows: Vec<(isize, String)> = [(1, RUSTYFILES), (2, EXPLORER)].map(|(w, id)| (w, shown_as(id, true).into())).into();
+        let t = arrange(&mut vec![], &pins_shown(&pins, true), &windows, &[]);
+        assert_eq!(t.iter().find(|t| t.id == EXPLORER).unwrap().windows, [1, 2]);
     }
     #[test]
     fn a_line_parts_pins_from_the_rest() {

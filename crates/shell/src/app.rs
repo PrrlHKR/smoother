@@ -1465,6 +1465,7 @@ impl App {
         let list = self.lister.list();
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let merged = st.merged();
         let mut owner = HashMap::new();
         for w in &list {
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
@@ -1477,10 +1478,10 @@ impl App {
                     w.aumid.clone()
                 }
             });
-            owner.insert(w.hwnd, id);
+            owner.insert(w.hwnd, smooth_core::tasks::shown_as(&id, merged).to_string());
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        let pins = st.pins().to_vec();
+        let pins = smooth_core::tasks::pins_shown(st.pins(), merged);
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
@@ -2292,7 +2293,7 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.divider != now.bar.divider || was.bar.hidden_apps != now.bar.hidden_apps {
+        if was.bar.pins != now.bar.pins || was.bar.rustyfiles != now.bar.rustyfiles || was.bar.divider != now.bar.divider || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {

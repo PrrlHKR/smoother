@@ -614,3 +614,5 @@ Gap at the top = Отступ сверху
 Gap on the left = Отступ слева
 Gap on the right = Отступ справа
 Between maximized windows and the islands = Между развёрнутыми окнами и островками
+rustyfiles as File Explorer = rustyfiles вместо Проводника
+One icon for both, and it opens rustyfiles = Один значок для обоих, открывает rustyfiles

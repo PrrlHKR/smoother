@@ -15,6 +15,7 @@ Everything is under *Settings → Bar*.
 | Divider | pinned apps first, then a line, then the others that are open; can be switched off |
 | Magnification | how much the apps grow under the pointer, as a slider in the settings |
 | Space for the islands | maximized windows end where the islands begin, at all four edges, with a gap to choose for each |
+| rustyfiles as File Explorer | if rustyfiles is installed, its windows share the File Explorer icon, which opens it, and so does Win+E; can be switched off |
 | Snap points | while an island or a size handle is dragged, the places it can snap to are outlined |
 | Lock islands | in the menu of the bar and in the settings: islands then only move with "Move islands" |
 | Apps, style | an island like the others, a glass shelf that mirrors larger icons like the Dock of older Macs, or a flat modern dock |

@@ -615,3 +615,5 @@ Gap at the top = Mezera nahoře
 Gap on the left = Mezera vlevo
 Gap on the right = Mezera vpravo
 Between maximized windows and the islands = Mezi maximalizovanými okny a ostrůvky
+rustyfiles as File Explorer = rustyfiles jako Průzkumník souborů
+One icon for both, and it opens rustyfiles = Jedna ikona pro oba, otevírá rustyfiles

@@ -617,3 +617,5 @@ Gap at the top = 上の間隔
 Gap on the left = 左の間隔
 Gap on the right = 右の間隔
 Between maximized windows and the islands = 最大化したウィンドウとアイランドの間
+rustyfiles as File Explorer = rustyfiles をエクスプローラーとして使う
+One icon for both, and it opens rustyfiles = アイコンを 1 つにまとめ、rustyfiles を開きます

@@ -352,6 +352,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Apps"));
             l.pick(tr("Style"), "", picks!(cfg.bar.dock, bar.dock; tr("Island") => Dock::Island, tr("Glass shelf") => Dock::Shelf, tr("Modern dock") => Dock::Modern));
             l.toggle(tr("Divider"), tr("A line between pinned apps and the others that are open"), cfg.bar.divider, |c| c.bar.divider ^= true);
+            if st.app(smooth_core::tasks::RUSTYFILES).is_some() {
+                l.toggle(tr("rustyfiles as File Explorer"), tr("One icon for both, and it opens rustyfiles"), cfg.bar.rustyfiles, |c| c.bar.rustyfiles ^= true);
+            }
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;

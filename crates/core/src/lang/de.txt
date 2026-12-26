@@ -615,3 +615,5 @@ Gap at the top = Abstand oben
 Gap on the left = Abstand links
 Gap on the right = Abstand rechts
 Between maximized windows and the islands = Zwischen maximierten Fenstern und den Inseln
+rustyfiles as File Explorer = rustyfiles als Explorer
+One icon for both, and it opens rustyfiles = Ein Symbol für beide, es öffnet rustyfiles

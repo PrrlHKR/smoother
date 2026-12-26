@@ -615,3 +615,5 @@ Gap at the top = Térköz felül
 Gap on the left = Térköz balra
 Gap on the right = Térköz jobbra
 Between maximized windows and the islands = A maximalizált ablakok és a szigetek között
+rustyfiles as File Explorer = rustyfiles Fájlkezelőként
+One icon for both, and it opens rustyfiles = Egy ikon mindkettőnek, és a rustyfiles nyílik meg

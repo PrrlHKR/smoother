@@ -615,3 +615,5 @@ Gap at the top = Espace en haut
 Gap on the left = Espace à gauche
 Gap on the right = Espace à droite
 Between maximized windows and the islands = Entre les fenêtres maximisées et les îlots
+rustyfiles as File Explorer = rustyfiles comme Explorateur de fichiers
+One icon for both, and it opens rustyfiles = Une seule icône pour les deux, qui ouvre rustyfiles

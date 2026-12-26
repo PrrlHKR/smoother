@@ -617,3 +617,5 @@ Gap at the top = 顶部间距
 Gap on the left = 左侧间距
 Gap on the right = 右侧间距
 Between maximized windows and the islands = 最大化窗口与岛之间
+rustyfiles as File Explorer = 将 rustyfiles 用作文件资源管理器
+One icon for both, and it opens rustyfiles = 两者共用一个图标，点击打开 rustyfiles

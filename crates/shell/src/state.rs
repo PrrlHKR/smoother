@@ -628,6 +628,10 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// Whether rustyfiles takes the place of Explorer.
+    pub fn merged(&self) -> bool {
+        self.cfg.bar.rustyfiles && self.app(smooth_core::tasks::RUSTYFILES).is_some()
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }

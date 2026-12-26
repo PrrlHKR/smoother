@@ -618,3 +618,5 @@ Gap at the top = Khoảng cách bên trên
 Gap on the left = Khoảng cách bên trái
 Gap on the right = Khoảng cách bên phải
 Between maximized windows and the islands = Giữa cửa sổ phóng to và các đảo
+rustyfiles as File Explorer = Dùng rustyfiles làm File Explorer
+One icon for both, and it opens rustyfiles = Một biểu tượng cho cả hai, mở rustyfiles

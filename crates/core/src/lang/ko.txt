@@ -616,3 +616,5 @@ Gap at the top = 위쪽 간격
 Gap on the left = 왼쪽 간격
 Gap on the right = 오른쪽 간격
 Between maximized windows and the islands = 최대화한 창과 아일랜드 사이
+rustyfiles as File Explorer = rustyfiles를 파일 탐색기로 사용
+One icon for both, and it opens rustyfiles = 아이콘 하나로 합치고 rustyfiles를 엽니다

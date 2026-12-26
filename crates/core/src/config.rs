@@ -294,6 +294,8 @@ pub struct Bar {
     pub locked: bool,
     /// Pinned apps come first, and a line parts them from the others that are open.
     pub divider: bool,
+    /// If rustyfiles is installed: its windows are shown under the icon of Explorer, which starts it.
+    pub rustyfiles: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -644,6 +646,7 @@ impl Default for Bar {
             dock: Dock::Island,
             divider: true,
             locked: false,
+            rustyfiles: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,

@@ -84,7 +84,8 @@ impl App {
             }
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();
-                v.retain(|p| *p != id);
+                let merged = self.st.merged();
+                v.retain(|p| smooth_core::tasks::shown_as(p, merged) != id);
                 self.set(|c| c.bar.pins = Some(v));
             }
             Act::StartPin(id, on) => {
@@ -521,10 +522,12 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
-    fn launch(&mut self, id: String, admin: bool) {
+    pub fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
-        self.starts(&id);
+        let merged = self.st.merged();
+        self.starts(smooth_core::tasks::shown_as(&id, merged));
+        let id = smooth_core::tasks::started_for(&id, merged).to_string();
         util::thread("launch", move || {
             apps::launch(&id, admin);
         });
