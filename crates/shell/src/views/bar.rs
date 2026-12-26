@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Dock, Edge, Island, StartButton};
+use smooth_core::config::{Ai, Amount, Count, Detail, DiskShows, Dock, Edge, Island, StartButton};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -358,6 +358,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
+    let much = st.cfg.bar.amount(i);
     match i {
         Island::Pill => return pill(f, st),
         Island::Start => return start(f, st),
@@ -402,14 +403,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    if much == Amount::Full {
+                        f.gap(3.0);
+                        f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    }
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
+                if much == Amount::Full {
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                    f.gap(7.0);
+                }
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
             f.gap(6.0);
@@ -423,16 +428,29 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
-            f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            if much != Amount::Small {
+                f.gap(8.0);
+                f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            }
+            if much == Amount::Full {
+                f.gap(6.0);
+                f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            }
         }
         Island::Cpu => {
             let v = st.stats.cpu;
+            if much == Amount::Small {
+                gauge(f, v, g::CPU);
+                f.x += 10.0;
+                return;
+            }
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            if much == Amount::Medium {
+                f.x += if f.tall { 10.0 } else { 14.0 };
+                return;
+            }
             f.gap(8.0);
             let tall = f.tall;
             f.cell(if tall { 40.0 } else { 52.0 }, 20.0, |ui, r| {
@@ -449,24 +467,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
-                    f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
+                    if much != Amount::Small {
+                        f.gap(8.0);
+                        f.text(&bytes(d.free), 13.0, 600, c.text);
+                    }
+                    if much == Amount::Full {
+                        f.gap(5.0);
+                        f.text(tr("free"), 12.5, 400, c.dim);
+                    }
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
-                    f.gap(8.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    if much != Amount::Small {
+                        f.gap(8.0);
+                        f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    }
                 }
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
+            // What comes in matters most.
+            let n = if much == Amount::Small { 1 } else { 2 };
+            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)].into_iter().take(n) {
                 f.text(&glyph.to_string(), 13.0, 600, c.accent);
                 f.gap(4.0);
                 f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+                f.gap(if glyph == '↓' && n > 1 { 8.0 } else { 0.0 });
             }
         }
         Island::Ai => {
@@ -508,17 +534,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
             f.text(&today.to_string(), 13.0, 600, c.text);
-            f.gap(5.0);
-            f.text(tr("today"), 12.5, 400, c.dim);
-            f.gap(9.0);
-            for i in (0..7).rev() {
+            if much != Amount::Small {
+                f.gap(5.0);
+                f.text(tr("today"), 12.5, 400, c.dim);
+            }
+            let days = if much == Amount::Full { 7 } else { 0 };
+            f.gap(if days > 0 { 9.0 } else { 0.0 });
+            for i in (0..days).rev() {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
             }
         }
         Island::ScreenTime => {
-            for (id, _) in st.screen.top(day, 3) {
+            for (id, _) in st.screen.top(day, if much == Amount::Small { 0 } else { 3 }) {
                 f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
                 f.gap(3.0);
             }

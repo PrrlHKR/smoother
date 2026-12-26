@@ -295,6 +295,7 @@ One bar = Một thanh
 Monitors on top = Số đo ở trên
 Greeting on top = Lời chào ở trên
 Place on the screen = Vị trí trên màn hình
+Pull the small bar at its end to change its size. = Kéo thanh nhỏ ở đầu để đổi kích thước.
 Move islands = Di chuyển các đảo
 Move = Di chuyển
 Drag them, take them away or add them = Kéo, bỏ hoặc thêm chúng

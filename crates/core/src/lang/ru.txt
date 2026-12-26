@@ -291,6 +291,7 @@ One bar = Одна панель
 Monitors on top = Показатели сверху
 Greeting on top = Приветствие сверху
 Place on the screen = Положение на экране
+Pull the small bar at its end to change its size. = Потяните полоску на конце, чтобы изменить размер.
 Move islands = Переместить островки
 Move = Переместить
 Drag them, take them away or add them = Перетащите, уберите или добавьте

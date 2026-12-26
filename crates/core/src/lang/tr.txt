@@ -294,6 +294,7 @@ One bar = Tek çubuk
 Monitors on top = Ölçümler üstte
 Greeting on top = Selamlama üstte
 Place on the screen = Ekrandaki konum
+Pull the small bar at its end to change its size. = Boyutunu değiştirmek için ucundaki küçük çubuğu çekin.
 Move islands = Adaları taşı
 Move = Taşı
 Drag them, take them away or add them = Sürükleyin, kaldırın veya ekleyin

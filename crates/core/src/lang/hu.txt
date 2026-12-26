@@ -292,6 +292,7 @@ One bar = Egy sáv
 Monitors on top = Mérők felül
 Greeting on top = Üdvözlés felül
 Place on the screen = Hely a képernyőn
+Pull the small bar at its end to change its size. = A végén lévő kis sávot húzva változtathatod a méretét.
 Move islands = Szigetek áthelyezése
 Move = Áthelyezés
 Drag them, take them away or add them = Húzd, vedd el vagy add hozzá őket

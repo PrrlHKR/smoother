@@ -293,6 +293,7 @@ One bar = 막대 하나
 Monitors on top = 모니터를 위에
 Greeting on top = 인사말을 위에
 Place on the screen = 화면 위치
+Pull the small bar at its end to change its size. = 끝에 있는 작은 막대를 당기면 크기가 바뀝니다.
 Move islands = 섬 이동
 Move = 이동
 Drag them, take them away or add them = 끌어 옮기거나 빼거나 추가합니다

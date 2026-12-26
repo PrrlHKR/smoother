@@ -292,6 +292,7 @@ One bar = Jedna lišta
 Monitors on top = Měření nahoře
 Greeting on top = Pozdrav nahoře
 Place on the screen = Umístění na obrazovce
+Pull the small bar at its end to change its size. = Velikost změníte tažením malého proužku na konci.
 Move islands = Přesunout ostrůvky
 Move = Přesunout
 Drag them, take them away or add them = Přetáhněte je, odeberte nebo přidejte

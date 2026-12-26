@@ -3,7 +3,7 @@ use super::settings::island_name;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::color::Color;
-use smooth_core::config::{Bar, Config, Edge, Island};
+use smooth_core::config::{Align, Bar, Config, Edge, Island};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{arrange, groups, Item};
 use smooth_core::{rect, Rect};
@@ -56,6 +56,19 @@ pub fn handles(ui: &mut Ui, i: Island) {
     let hold = rect(a.x + 2.0, a.y + 2.0, BADGE, BADGE);
     ui.p.circle(hold.cx(), hold.cy(), BADGE / 2.0, c.accent);
     ui.p.icon(g::MOVE, hold, 9.0, c.on_accent);
+    if Config::steps(i) > 1 {
+        // At the end it grows towards.
+        let bar = st.bar_on(m);
+        let back = grows_back(bar, i);
+        let r = match bar.edge_of(i).upright() {
+            true => rect(a.x, if back { a.y } else { a.bottom() - 12.0 }, a.w, 12.0),
+            false => rect(if back { a.x } else { a.right() - 12.0 }, a.y + BADGE + 2.0, 12.0, a.h - BADGE - 2.0),
+        };
+        let grip = if r.w > r.h { r.center(18.0, 4.0) } else { r.center(4.0, 14.0) };
+        ui.p.fill(grip, 2.0, c.accent);
+        let s = ui.spot(r, &format!("{}: {}", tr("Size"), island_name(i)), 4.0, Act::Resize(i));
+        s.mark = Some((grip.inset(-1.0, -1.0), c.text));
+    }
     if !i.fixed() {
         let r = rect(a.right() - 2.0 - BADGE, a.y + 2.0, BADGE, BADGE);
         ui.p.circle(r.cx(), r.cy(), BADGE / 2.0, smooth_core::color::rgb(0x3a3d46));
@@ -65,6 +78,14 @@ pub fn handles(ui: &mut Ui, i: Island) {
     }
 }
 
+/// Whether an island gets larger towards the left, or upwards.
+pub fn grows_back(bar: &Bar, i: Island) -> bool {
+    if bar.split() {
+        bar.along(i) == Align::Right
+    } else {
+        bar.align == Align::Right
+    }
+}
 /// The islands that can be taken away and added again.
 fn optional(st: &State) -> Vec<Island> {
     // Icons of the tray come with the first that is chosen for it.
@@ -72,15 +93,18 @@ fn optional(st: &State) -> Vec<Island> {
 }
 pub fn size(st: &State) -> (f32, f32) {
     let rows = optional(st).len().div_ceil(COLUMNS) as f32;
-    (W, 184.0 + rows * (CHIP + 8.0) + if st.bars.len() > 1 { 48.0 } else { 0.0 })
+    (W, 200.0 + rows * (CHIP + 8.0) + if st.bars.len() > 1 { 48.0 } else { 0.0 })
 }
 pub fn draw(ui: &mut Ui) {
     let (st, c, m) = (ui.st, ui.c, ui.ctx.monitor);
     let screen = st.screen_name(m).to_string();
     let mut a = ui.p.area().inset(24.0, 20.0);
     ui.text(tr("Move islands"), a.cut_top(30.0), 20.0, 600, c.text);
-    let words = a.cut_top(48.0);
-    ui.para(tr("Drag an island to any edge of the screen. The cross takes one away; add it again here."), words, 13.0, c.dim);
+    let mut words = a.cut_top(64.0);
+    for t in [tr("Drag an island to any edge of the screen. The cross takes one away; add it again here."), tr("Pull the small bar at its end to change its size.")] {
+        let h = ui.para(t, words, 13.0, c.dim);
+        words.cut_top(h + 2.0);
+    }
     if st.bars.len() > 1 {
         let own = st.cfg.bar.own.contains_key(&screen);
         ui.segments(a.cut_top(38.0), &choice(&screen, own));

@@ -292,6 +292,7 @@ One bar = Une barre
 Monitors on top = Mesures en haut
 Greeting on top = Accueil en haut
 Place on the screen = Position à l'écran
+Pull the small bar at its end to change its size. = Tirez la petite barre à son extrémité pour changer sa taille.
 Move islands = Déplacer les îlots
 Move = Déplacer
 Drag them, take them away or add them = Glissez-les, retirez-les ou ajoutez-les

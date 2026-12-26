@@ -291,6 +291,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.code = None;
             return Some(vec![]);
         }
+        "sizes-small" | "sizes-medium" | "sizes-left" => {
+            for i in Island::ALL {
+                st.cfg.resize(*i, (name == "sizes-medium") as usize);
+            }
+            if name == "sizes-left" {
+                st.cfg.bar.edge = Edge::Left;
+            }
+            st.arranging = name != "sizes-medium";
+            st.code = None;
+            return Some(vec![]);
+        }
         "arrange-bar" => {
             st.arranging = true;
             st.code = None;

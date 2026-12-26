@@ -8,7 +8,7 @@ use crate::ui::{Ctx, Role};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Align, Bar, Edge, Island, Spot};
+use smooth_core::config::{Align, Bar, Config, Edge, Island, Spot};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -21,6 +21,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
+    /// The handle for the size of an island: how large it was, and where it was taken.
+    Size(Island, usize, f32),
     /// Pressed on a place; it counts when released on the same one.
     Press {
         win: isize,
@@ -55,6 +57,8 @@ fn away(ctx: Ctx, e: Edge, x: f32, y: f32) -> f32 {
         Edge::Right => ctx.w - x,
     }
 }
+/// How far the handle for the size moves from one size to the next.
+const SIZE_STEP: f32 = 34.0;
 /// How far from its edge an island comes off it.
 const PULLED: f32 = 110.0;
 const TAKE_DRAG: f32 = 6.0;
@@ -182,6 +186,17 @@ impl App {
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
+            }
+            Grab::Size(i, step, from) => {
+                let (i, step, from) = (*i, *step, *from);
+                let bar = self.st.bar_on(self.screens[n].m.id);
+                let by = if bar.edge_of(i).upright() { y } else { x } - from;
+                let by = if crate::views::arrange::grows_back(bar, i) { -by } else { by };
+                let to = (step as f32 + (by / SIZE_STEP).round()).clamp(0.0, Config::steps(i) as f32 - 1.0) as usize;
+                self.arrange_later();
+                if to != self.st.cfg.step(i) {
+                    self.set(|c| c.resize(i, to));
+                }
             }
             Grab::App(..) => self.drag_app(n, x, y),
             Grab::Island(i) => {
@@ -523,6 +538,11 @@ impl App {
                 self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
             }
+            (Act::Resize(i), Button::Left) if matches!(slot, Slot::Bar(_)) => {
+                let bar = self.st.bar_on(self.screens[n].m.id);
+                let at = if bar.edge_of(*i).upright() { y } else { x };
+                Grab::Size(*i, self.st.cfg.step(*i), at)
+            }
             _ => {
                 if button == Button::Left && matches!(slot, Slot::Bar(_)) {
                     self.squeeze(n, slot, true);
@@ -633,6 +653,7 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Size(..) => {}
             Grab::App(id, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);

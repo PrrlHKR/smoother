@@ -294,6 +294,7 @@ One bar = 一條列
 Monitors on top = 監視器在頂端
 Greeting on top = 問候在頂端
 Place on the screen = 螢幕上的位置
+Pull the small bar at its end to change its size. = 拖曳末端的小條可變更大小。
 Move islands = 移動島
 Move = 移動
 Drag them, take them away or add them = 拖曳、移除或新增

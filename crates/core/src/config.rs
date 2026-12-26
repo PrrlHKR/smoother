@@ -120,6 +120,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// How much an island tells.
+    Amount { Full, Medium, Small }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -285,6 +289,8 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    /// Islands that tell less than they could.
+    pub sizes: BTreeMap<Island, Amount>,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -328,6 +334,9 @@ impl Bar {
             self.own.insert(screen.into(), Own { edge: self.edge, align: self.align, order, spots: self.spots.clone() });
         }
         self.off.remove(screen);
+    }
+    pub fn amount(&self, i: Island) -> Amount {
+        self.sizes.get(&i).copied().unwrap_or_default()
     }
     /// Whether an island is on any screen.
     pub fn has(&self, i: Island) -> bool {
@@ -612,6 +621,7 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            sizes: BTreeMap::new(),
             magnify: true,
             dock: Dock::Island,
             middle_click_closes: false,
@@ -671,6 +681,48 @@ impl Ai {
     }
 }
 impl Config {
+    /// The icon sizes the apps snap to.
+    const ICONS: [f32; 3] = [20.0, 26.0, 32.0];
+    /// How many sizes an island has. One means that it cannot be changed.
+    pub fn steps(i: Island) -> usize {
+        match i {
+            Island::Apps | Island::Memory | Island::Cpu | Island::Disk | Island::Github | Island::Ai => 3,
+            Island::Status | Island::Network | Island::ScreenTime => 2,
+            _ => 1,
+        }
+    }
+    /// The size of an island, from 0 for the smallest.
+    pub fn step(&self, i: Island) -> usize {
+        let near = |a: &usize, b: &usize| (Config::ICONS[*a] - self.bar.icon_size).abs().total_cmp(&(Config::ICONS[*b] - self.bar.icon_size).abs());
+        let last = Config::steps(i) - 1;
+        match i {
+            Island::Apps => (0..3).min_by(near).unwrap_or(1),
+            Island::Ai => match self.ai.detail {
+                Detail::Rings => 0,
+                Detail::Numbers => 1,
+                Detail::Names => 2,
+            },
+            _ => match self.bar.amount(i) {
+                Amount::Small => 0,
+                Amount::Medium => 1.min(last),
+                Amount::Full => last,
+            },
+        }
+    }
+    pub fn resize(&mut self, i: Island, step: usize) {
+        let last = Config::steps(i) - 1;
+        match (i, step.min(last)) {
+            (_, _) if last == 0 => {}
+            (Island::Apps, n) => self.bar.icon_size = Config::ICONS[n],
+            (Island::Ai, n) => self.ai.detail = [Detail::Rings, Detail::Numbers, Detail::Names][n],
+            (_, n) if n == last => {
+                self.bar.sizes.remove(&i);
+            }
+            (_, n) => {
+                self.bar.sizes.insert(i, if n == 0 { Amount::Small } else { Amount::Medium });
+            }
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -755,6 +807,21 @@ mod tests {
         assert_eq!(b.order, before.order, "everything is back in its place");
         b.spots.insert(Island::Pill, Spot::TopRight);
         assert_eq!((b.layout(), b.edge_of(Island::Pill), b.edge_of(Island::Apps), b.along(Island::Pill)), (None, Edge::Top, Edge::Bottom, Align::Right));
+    }
+    #[test]
+    fn islands_snap_to_their_sizes() {
+        let mut c = Config::default();
+        assert_eq!((c.step(Island::Apps), c.step(Island::Memory), c.step(Island::Status)), (1, 2, 1));
+        for i in Island::ALL {
+            for n in 0..Config::steps(*i) {
+                c.resize(*i, n);
+                assert_eq!(c.step(*i), n, "{i:?}");
+                assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+            }
+            c.resize(*i, 9);
+            assert_eq!(c.step(*i), Config::steps(*i) - 1);
+        }
+        assert!(c.bar.sizes.is_empty(), "full is the usual");
     }
     #[test]
     fn a_screen_can_have_a_set_of_its_own() {

@@ -294,6 +294,7 @@ One bar = Una barra
 Monitors on top = Monitores arriba
 Greeting on top = Saludo arriba
 Place on the screen = Ubicación en la pantalla
+Pull the small bar at its end to change its size. = Tira de la barrita de su extremo para cambiar el tamaño.
 Move islands = Mover islas
 Move = Mover
 Drag them, take them away or add them = Arrástralas, quítalas o añádelas

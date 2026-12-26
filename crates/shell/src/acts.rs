@@ -211,6 +211,7 @@ impl App {
                 self.st.bar_screen = Some(s);
                 self.dirty |= topic::VIEW;
             }
+            Act::Resize(i) => self.set(|c| c.resize(i, (c.step(i) + 1) % smooth_core::config::Config::steps(i))),
             Act::WindowsStart => self.windows_start(),
             Act::Side(key) => self.side(key, at),
             Act::RunDialog => {

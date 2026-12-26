@@ -197,6 +197,8 @@ pub enum Act {
     JumpRemove(String, Rc<smooth_core::jump::Item>, bool),
     /// Open or close a folder of the programs.
     Fold(String),
+    /// The handle for the size of an island: a click takes the next one.
+    Resize(Island),
     /// Open or close a folder to the side.
     Side(String),
     RunDialog,
