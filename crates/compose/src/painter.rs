@@ -256,6 +256,32 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
+    /// A ball lit from a point: `stops` go from there outwards, over `reach`.
+    pub fn ball(&self, (x, y): (f32, f32), radius: f32, light: (f32, f32), reach: f32, stops: &[(f32, Color)]) {
+        unsafe {
+            let s: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: c(s.1) }).collect();
+            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| {
+                let col = t.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                t.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v2(light.0, light.1), gradientOriginOffset: v2(0.0, 0.0), radiusX: reach, radiusY: reach }, None, &col)
+            });
+            if let Ok(b) = brush {
+                self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b);
+            }
+        }
+    }
+    /// The area within `points`, colored from top to bottom.
+    pub fn shape(&self, points: &[(f32, f32)], top: Color, bottom: Color) {
+        let Some((first, rest)) = points.split_first() else { return };
+        let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLines(&rest.iter().map(|p| v2(p.0, p.1)).collect::<Vec<_>>());
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.gradient(&[(0.0, top), (1.0, bottom)], (0.0, low), (0.0, high))) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
         let a = a.inset(width / 2.0, width / 2.0);
         let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);

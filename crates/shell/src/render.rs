@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Align, Config, Island};
+use smooth_core::config::{Agents, Align, Config, Island, StartMenu};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -101,7 +101,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Notes;
             What::Home
         }
-        "start" => What::Start,
+        "start" => {
+            st.cfg.bar.start_menu = StartMenu::Tiles;
+            What::Start
+        }
+        "classic" => What::Start,
+        "programs" => {
+            st.programs = smooth_core::programs::Folder::build(os::apps::programs());
+            st.unfolded = st.programs.folders.iter().take(2).map(|f| format!("\\{}", f.name.to_lowercase())).collect();
+            st.all_programs = true;
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -416,7 +426,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, st.pal.accent);
         }
-        for s in &out.sprites {
+        // The light of the button only shows under the pointer.
+        for s in out.sprites.iter().filter(|s| s.draw != Drawn::Orb(true) || st.all_programs) {
             draw_sprite(p, &st.pal, &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {

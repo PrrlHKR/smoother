@@ -1,6 +1,8 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use crate::views::classic;
+use smooth_core::config::StartMenu;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
@@ -28,11 +30,14 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
-fn searching(st: &State) -> bool {
+pub fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.cfg.bar.start_menu == StartMenu::Classic {
+        return classic::size(ctx);
+    }
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
@@ -48,6 +53,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui) {
+    if ui.st.cfg.bar.start_menu == StartMenu::Classic {
+        return classic::draw(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
@@ -100,6 +108,9 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
 }
 
 pub fn body(ui: &mut Ui) {
+    if ui.st.cfg.bar.start_menu == StartMenu::Classic {
+        return classic::body(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);

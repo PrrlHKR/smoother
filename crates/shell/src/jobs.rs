@@ -50,6 +50,8 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    /// The shortcuts in the folders of the Start menu, by their place there.
+    Programs(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
@@ -284,6 +286,10 @@ pub fn describe(link: &Link, exe: String) {
         let name = os::wins::describe(&exe);
         link.send(Msg::Name(exe, name));
     });
+}
+pub fn programs(link: &Link) {
+    let link = link.clone();
+    thread("programs", move || link.send(Msg::Programs(os::apps::programs())));
 }
 pub fn recent(link: &Link) {
     let link = link.clone();

@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, StartButton};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -16,6 +16,11 @@ pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
+/// The ball of glass, and its light, which comes up over it.
+const ORB: &str = "start:orb";
+pub const LIT: &str = "start:lit";
+/// It stands out a little above and below its island.
+const ORB_SIZE: f32 = 50.0;
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -459,7 +464,20 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 
 fn start(f: &mut Flow, st: &State) {
     let icon = st.cfg.bar.icon_size;
-    f.add(H + 4.0, |ui, r| {
+    f.add(if st.cfg.bar.start_button == StartButton::Orb { H } else { H + 4.0 }, |ui, r| {
+        if st.cfg.bar.start_button == StartButton::Orb {
+            let side = ORB_SIZE / (1.0 - 2.0 * HALO);
+            let q = rect(r.cx() - side / 2.0, r.cy() - side / 2.0, side, side);
+            for (key, lit) in [(ORB, false), (LIT, true)] {
+                ui.out.sprites.push(Sprite { key: key.into(), r: q, draw: Drawn::Orb(lit), magnify: false });
+            }
+            let s = ui.spot(r, tr("Start"), r.h / 2.0, Act::Toggle(What::Start));
+            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.pic = Some(ORB.into());
+            // Its light says enough.
+            s.glow = None;
+            return;
+        }
         // It rises with its island, so it does not grow like the apps, whose lens is elsewhere.
         ui.out.sprites.push(Sprite { key: START.into(), r: r.center(icon, icon), draw: Drawn::Mark, magnify: false });
         let s = ui.spot(r, tr("Start"), r.h / 2.0, Act::Toggle(What::Start));

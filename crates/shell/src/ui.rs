@@ -2,7 +2,7 @@
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -141,6 +141,8 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// The glass ball of Start, or how it looks when it is lit.
+    Orb(bool),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -149,6 +151,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Orb(a), Drawn::Orb(b)) => a == b,
             _ => false,
         }
     }
@@ -405,6 +408,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Orb(lit) => orb(p, r, *lit),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -414,6 +418,56 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             }
         }
     }
+}
+
+/// The room around the ball, for its glow.
+pub const HALO: f32 = 0.16;
+/// A ball of dark blue glass with a waving window of four colors in it.
+fn orb(p: &Painter, r: Rect, lit: bool) {
+    let (x, y, q) = (r.cx(), r.cy(), r.h * (0.5 - HALO));
+    if lit {
+        let glow = rgb(0x6fd0ff);
+        p.ball((x, y), r.h / 2.0, (x, y), r.h / 2.0, &[(0.0, glow), (0.66, glow.alpha(0.75)), (0.8, glow.alpha(0.25)), (1.0, glow.alpha(0.0))]);
+    } else {
+        p.ball((x, y), r.h / 2.0, (x, y + 1.0), q * 1.2, &[(0.0, Color::BLACK.alpha(0.5)), (0.8, Color::BLACK.alpha(0.45)), (1.0, Color::BLACK.alpha(0.0))]);
+    }
+    // The rim, then the glass: light gathers at the bottom.
+    p.circle(x, y, q, rgb(if lit { 0x1c5f96 } else { 0x0b2038 }));
+    p.circle(x, y, q * 0.955, rgb(if lit { 0xc8efff } else { 0x86a9c6 }));
+    let stops = if lit { [0xd8fbff, 0x62ccf5, 0x1f7fc4, 0x0e4a86] } else { [0x8fe0fb, 0x2f8fc9, 0x12508c, 0x07264d] };
+    let stops: Vec<_> = [0.0, 0.32, 0.7, 1.0].into_iter().zip(stops.map(rgb)).collect();
+    p.ball((x, y), q * 0.91, (x, y + q * 0.95), q * 1.75, &stops);
+    // The flag: `u` along it, `v` down. It waves, and leans a little.
+    let (w, h) = (q * 1.12, q * 1.0);
+    let at = |u: f32, v: f32| {
+        let wave = (u * std::f32::consts::TAU).sin() * q * 0.085;
+        (x + (u - 0.5) * w - (v - 0.5) * q * 0.16, y + (v - 0.5) * h * (1.0 - 0.1 * (0.5 - u)) - wave)
+    };
+    let pane = |u: (f32, f32), v: (f32, f32), grow: f32| -> Vec<(f32, f32)> {
+        const N: usize = 14;
+        let (a, b) = (u.0 - grow, u.1 + grow);
+        let along = |i: usize| a + (b - a) * i as f32 / N as f32;
+        (0..=N).map(|i| at(along(i), v.0 - grow)).chain((0..=N).rev().map(|i| at(along(i), v.1 + grow))).collect()
+    };
+    let panes = [
+        ((0.0, 0.47), (0.0, 0.46), 0xff9a5c, 0xe03c1a),
+        ((0.53, 1.0), (0.0, 0.46), 0xc6ec6a, 0x5aa81e),
+        ((0.0, 0.47), (0.54, 1.0), 0x8fd4ff, 0x1f74cf),
+        ((0.53, 1.0), (0.54, 1.0), 0xffe98a, 0xf7ab12),
+    ];
+    for (u, v, ..) in panes {
+        p.shape(&pane(u, v, 0.03), Color::BLACK.alpha(0.28), Color::BLACK.alpha(0.4));
+    }
+    for (u, v, top, bottom) in panes {
+        p.shape(&pane(u, v, 0.0), rgb(top), rgb(bottom));
+    }
+    // What the glass reflects from above, down to a soft bow.
+    const N: usize = 40;
+    let (g, side) = (q * 0.86, 0.12f32);
+    let arc = (0..=N).map(|i| std::f32::consts::PI + side - (std::f32::consts::PI + 2.0 * side) * i as f32 / N as f32).map(|t| (x + g * t.cos(), y - g * t.sin()));
+    let (left, right, low) = (x - g * side.cos(), x + g * side.cos(), y + g * side.sin());
+    let bow = (0..=N).map(|i| i as f32 / N as f32).map(|t| (right + (left - right) * t, low - (t * std::f32::consts::PI).sin() * q * 0.2));
+    p.shape(&arc.chain(bow).collect::<Vec<_>>(), Color::WHITE.alpha(if lit { 0.72 } else { 0.6 }), Color::WHITE.alpha(0.06));
 }
 
 /// `1,5 GB` style, short.

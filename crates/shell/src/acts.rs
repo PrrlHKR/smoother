@@ -1,7 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{floats, grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -56,7 +56,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -167,6 +167,24 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::AllPrograms(on) => {
+                self.st.all_programs = on;
+                self.focus = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Fold(key) => {
+                if !self.st.unfolded.remove(&key) {
+                    self.st.unfolded.insert(key);
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::RunDialog => {
+                self.expect();
+                self.close(false);
+                util::thread("run", || {
+                    taskbar::run_dialog();
+                });
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;

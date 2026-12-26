@@ -1,0 +1,42 @@
+# About this fork
+
+This is [fursonek/smooth](https://github.com/fursonek/smooth) with a Windows 7 style Start button and menu, and a bar that can be arranged.
+
+## What is different
+
+Everything is under *Settings → Bar*.
+
+| Setting | Choices |
+|---|---|
+| Alignment | on the left, centered, on the right, or spread out evenly |
+| Start button | a glass orb like the one in Windows 7, or the mark of Smooth |
+| Start menu | classic (two columns, *All programs*, search at the bottom), or the original tiles |
+
+- Start is an island of its own. It stands in the left corner while it is first in the row. Drag it anywhere else along the bar, and back.
+- Every island can be dragged, including the pill.
+- The classic menu always opens above the Start button.
+- `Win`+`E` in full-screen games opens the default file manager instead of always File Explorer.
+- The built-in updater looks for releases of this fork. Otherwise *Update now* would replace this version with the original.
+
+The classic menu is new Rust code modeled on the Windows 7 style of [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu). It contains none of
+Open-Shell's code, so changes there cannot be merged; they have to be rebuilt here. Not covered yet: jump lists, submenus that open to the side,
+the one-column and two-column classic styles, skins, drag and drop, and most of its settings.
+
+## Getting updates from the original
+
+`main` follows the original and has no changes of ours. Our work is on `movable-start-and-bar-alignment`.
+
+```
+git fetch upstream
+git switch main
+git merge --ff-only upstream/main
+git push origin main
+git switch movable-start-and-bar-alignment
+git merge main
+cargo test --workspace
+```
+
+If the merge reports conflicts, they will most likely be in `crates/shell/src/layout.rs`, `crates/shell/src/views/bar.rs` or the language files.
+In a fresh clone, run `git remote add upstream https://github.com/fursonek/smooth` first.
+
+If Cargo says `LNK1104: cannot open file`, the folder is too deep for the linker. Set `CARGO_TARGET_DIR` to a short path.

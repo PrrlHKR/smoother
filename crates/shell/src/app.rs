@@ -1079,6 +1079,12 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
+            Msg::Programs(v) => {
+                // Apps of the Store have no shortcut in these folders.
+                let store = st.apps.iter().filter(|a| a.id.contains('!')).map(|a| (format!("{}\\{}", tr("Apps"), a.name.replace('\\', " ")), a.id.clone()));
+                st.programs = smooth_core::programs::Folder::build(v.into_iter().chain(store));
+                self.dirty |= topic::APPS;
+            }
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
@@ -1629,13 +1635,13 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Start,
+            What::Start if crate::overlay::floats(&self.st, &what) => Island::Start,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !crate::overlay::floats(&self.st, &what) {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1700,6 +1706,11 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
+                self.st.all_programs = false;
+                self.st.unfolded.clear();
+                if self.st.cfg.bar.start_menu == smooth_core::config::StartMenu::Classic {
+                    jobs::programs(&self.link);
+                }
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }

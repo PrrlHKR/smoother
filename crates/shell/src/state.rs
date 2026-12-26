@@ -178,6 +178,10 @@ pub enum Act {
     Focus,
     TimerPause,
     TimerStop,
+    AllPrograms(bool),
+    /// Open or close a folder of the programs.
+    Fold(String),
+    RunDialog,
     Tab(Tab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
@@ -412,6 +416,10 @@ pub struct State {
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    /// The folders of the Start menu, whether they are shown, and which are open.
+    pub programs: smooth_core::programs::Folder,
+    pub all_programs: bool,
+    pub unfolded: HashSet<String>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -497,6 +505,9 @@ impl State {
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],
+            programs: Default::default(),
+            all_programs: false,
+            unfolded: HashSet::new(),
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),

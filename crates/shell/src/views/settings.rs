@@ -244,8 +244,10 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("Alignment"),
                 "",
-                picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centred") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
+                picks!(cfg.bar.align, bar.align; tr("On the left") => Align::Left, tr("Centered") => Align::Center, tr("On the right") => Align::Right, tr("Spread out") => Align::Spread),
             );
+            l.pick(tr("Start button"), "", picks!(cfg.bar.start_button, bar.start_button; tr("Glass orb") => StartButton::Orb, smooth_core::APP => StartButton::Mark));
+            l.pick(tr("Start menu"), "", picks!(cfg.bar.start_menu, bar.start_menu; tr("Classic") => StartMenu::Classic, tr("Tiles") => StartMenu::Tiles));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(

@@ -414,6 +414,30 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
 }
 
 /// Recently used documents, newest first: name and full path.
+/// Every shortcut in the folders of the Start menu: its place there without the ending, and its path. The user's own first.
+pub fn programs() -> Vec<(String, String)> {
+    fn walk(dir: &Path, place: &str, deep: usize, out: &mut Vec<(String, String)>) {
+        for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (path, Ok(kind)) = (f.path(), f.file_type()) else { continue };
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            if kind.is_dir() {
+                if deep < 8 {
+                    walk(&path, &format!("{place}{}\\", f.file_name().to_string_lossy()), deep + 1, out);
+                }
+            } else if path.extension().is_some_and(|e| ["lnk", "url", "appref-ms"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
+                out.push((format!("{place}{name}"), path.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    let mut out = vec![];
+    for root in ["APPDATA", "ProgramData"] {
+        if let Some(d) = std::env::var_os(root) {
+            walk(&PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs"), "", 0, &mut out);
+        }
+    }
+    out
+}
+
 pub fn recent(max: usize) -> Vec<(String, String)> {
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
     let dir = PathBuf::from(dir).join(r"Microsoft\Windows\Recent");

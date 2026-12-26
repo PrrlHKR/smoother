@@ -26,6 +26,14 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// What the button for Start looks like: a ball of glass as in Windows 7, or the mark of Smooth.
+    StartButton { Orb, Mark }
+);
+choice!(
+    /// `Classic`: programs on the left, places on the right, over the button. `Tiles`: search and tiles in the pill.
+    StartMenu { Classic, Tiles }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -191,6 +199,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub align: Align,
+    pub start_button: StartButton,
+    pub start_menu: StartMenu,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -348,6 +358,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             align: Align::Center,
+            start_button: StartButton::Orb,
+            start_menu: StartMenu::Classic,
             order: vec![Start, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,

@@ -1107,7 +1107,8 @@ impl App {
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
+            // By its place, not by the program, so that the file manager of choice opens it.
+            VK_E => "shell:MyComputerFolder",
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {

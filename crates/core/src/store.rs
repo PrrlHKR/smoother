@@ -102,6 +102,16 @@ impl ScreenTime {
         let oldest = day.add(-60).key();
         self.days.retain(|k, _| *k >= oldest);
     }
+    /// The apps used most since that day.
+    pub fn most(&self, since: Date) -> Vec<String> {
+        let mut sums = BTreeMap::<&str, i64>::new();
+        for (app, secs) in self.days.range(since.key()..).flat_map(|d| d.1) {
+            *sums.entry(app).or_default() += secs;
+        }
+        let mut v: Vec<_> = sums.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        v.into_iter().map(|x| x.0.to_string()).collect()
+    }
     pub fn total(&self, day: Date) -> i64 {
         self.days.get(&day.key()).map_or(0, |d| d.values().sum())
     }
