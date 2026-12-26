@@ -16,12 +16,13 @@ Everything is under *Settings → Bar*.
 - Every island can be dragged, including the pill.
 - The classic menu always opens above the Start button.
 - Programs with a jump list have an arrow. It shows what is pinned, recent files and tasks in place of the folders on the right; `Esc` goes back.
+  Right-click an entry to pin, unpin or remove it. That changes the list Windows keeps, so its own taskbar shows the same.
   *Settings → Start and search → Show recent files* also decides whether recent files appear there.
 - `Win`+`E` in full-screen games opens the default file manager instead of always File Explorer.
 - The built-in updater looks for releases of this fork. Otherwise *Update now* would replace this version with the original.
 
 The classic menu is new Rust code modeled on the Windows 7 style of [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu). It contains none of
-Open-Shell's code, so changes there cannot be merged; they have to be rebuilt here. Not covered yet: pinning and removing entries of jump lists, submenus that open to the side,
+Open-Shell's code, so changes there cannot be merged; they have to be rebuilt here. Not covered yet: submenus that open to the side,
 the one-column and two-column classic styles, skins, drag and drop, and most of its settings.
 
 ## Getting updates from the original

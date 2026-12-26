@@ -52,6 +52,8 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// The jump list of an app.
     Jump(String, Vec<smooth_core::jump::Group>),
+    /// Windows would not change one.
+    JumpFailed(String),
     /// The shortcuts in the folders of the Start menu, by their place there.
     Programs(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -301,6 +303,17 @@ pub fn jumps(link: &Link, ids: Vec<String>, documents: bool) {
             let v = os::jump::list(&id, documents);
             link.send(Msg::Jump(id, v));
         }
+    });
+}
+/// Change the jump list of an app, and read it again.
+pub fn change_jump(link: &Link, id: String, documents: bool, change: impl FnOnce(&str) -> os::Result<()> + Send + 'static) {
+    let link = link.clone();
+    thread("jump list", move || {
+        if let Err(e) = change(&id) {
+            link.send(Msg::JumpFailed(e.message()));
+        }
+        let v = os::jump::list(&id, documents);
+        link.send(Msg::Jump(id, v));
     });
 }
 pub fn recent(link: &Link) {

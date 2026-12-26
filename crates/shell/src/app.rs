@@ -1088,11 +1088,17 @@ impl App {
             Msg::Jump(id, v) => {
                 if v.is_empty() {
                     st.jumps.remove(&id);
+                    // Nothing is left to show.
+                    if st.jump.as_ref() == Some(&id) {
+                        st.jump = None;
+                        self.dirty |= topic::VIEW;
+                    }
                 } else {
                     st.jumps.insert(id, v);
                 }
                 self.dirty |= topic::APPS;
             }
+            Msg::JumpFailed(why) => self.say(tr("That did not work"), &why),
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;

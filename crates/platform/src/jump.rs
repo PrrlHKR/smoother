@@ -2,6 +2,7 @@
 use crate::util::{reg_u32, take, text};
 use smooth_core::jump::{self, Group, Item, Kind, Opens};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::EnhancedStorage::*;
@@ -73,7 +74,11 @@ fn used(id: &str, kind: APPDOCLISTTYPE) -> Result<Vec<Item>> {
     unsafe {
         let l: IApplicationDocumentLists = CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER)?;
         l.SetAppID(&HSTRING::from(id))?;
-        let v: IObjectArray = l.GetList(kind, MAX)?;
+        all(&l.GetList(kind, MAX)?)
+    }
+}
+fn all(v: &IObjectArray) -> Result<Vec<Item>> {
+    unsafe {
         let mut out = vec![];
         for i in 0..v.GetCount()? {
             if let Ok(s) = v.GetAt::<IShellItem>(i) {
@@ -83,6 +88,139 @@ fn used(id: &str, kind: APPDOCLISTTYPE) -> Result<Vec<Item>> {
             }
         }
         Ok(out)
+    }
+}
+
+/// What the taskbar of Windows itself uses to pin. No documentation promises it, so every version of it is asked for by its own
+/// id, and without one nothing can be pinned. The first version is the only one whose `GetList` takes no flags.
+#[allow(non_snake_case)]
+mod inner {
+    use super::*;
+    use std::ffi::c_void;
+    pub const AUTOMATIC: GUID = GUID::from_u128(0xF0AE1542_F497_484B_A175_A20DB09144BA);
+    pub const OWN: GUID = GUID::from_u128(0x77F10CF0_3DB5_4966_B520_B7C54FD35ED6);
+    #[interface("bc10dce3-62f2-4bc6-af37-db46ed7873c4")]
+    pub unsafe trait IAutomatic: IUnknown {
+        pub fn Initialize(&self, id: PCWSTR, link: PCWSTR, more: PCWSTR) -> HRESULT;
+        pub fn HasList(&self, has: *mut BOOL) -> HRESULT;
+        pub fn GetList(&self, kind: i32, max: u32, iid: *const GUID, out: *mut *mut c_void) -> HRESULT;
+        pub fn AddUsagePoint(&self) -> HRESULT;
+        pub fn PinItem(&self, item: *mut c_void, at: i32) -> HRESULT;
+    }
+    #[interface("e9c5ef8d-fd41-4f72-ba87-eb03bad5817c")]
+    pub unsafe trait IAutomatic2: IUnknown {
+        pub fn Initialize(&self, id: PCWSTR, link: PCWSTR, more: PCWSTR) -> HRESULT;
+        pub fn HasList(&self, has: *mut BOOL) -> HRESULT;
+        pub fn GetList(&self, kind: i32, max: u32, flags: u32, iid: *const GUID, out: *mut *mut c_void) -> HRESULT;
+        pub fn AddUsagePoint(&self) -> HRESULT;
+        pub fn PinItem(&self, item: *mut c_void, at: i32) -> HRESULT;
+    }
+    // The lists apps write; only its beginning.
+    #[interface("febd543d-1f7b-4b38-940b-5933bd2cb21b")]
+    pub unsafe trait IOwn: IUnknown {
+        pub fn SetMinItems(&self) -> HRESULT;
+        pub fn SetApplicationID(&self, id: PCWSTR) -> HRESULT;
+        pub fn GetSlotCount(&self) -> HRESULT;
+        pub fn GetCategoryCount(&self, n: *mut u32) -> HRESULT;
+        pub fn GetCategory(&self) -> HRESULT;
+        pub fn DeleteCategory(&self) -> HRESULT;
+        pub fn EnumerateCategoryDestinations(&self) -> HRESULT;
+        pub fn RemoveDestination(&self, item: *mut c_void) -> HRESULT;
+    }
+    #[interface("507101cd-f6ad-46c8-8e20-eeb9e6bac47f")]
+    pub unsafe trait IOwn2: IUnknown {
+        pub fn SetMinItems(&self) -> HRESULT;
+        pub fn SetApplicationID(&self, id: PCWSTR) -> HRESULT;
+        pub fn GetSlotCount(&self) -> HRESULT;
+        pub fn GetCategoryCount(&self, n: *mut u32) -> HRESULT;
+        pub fn GetCategory(&self) -> HRESULT;
+        pub fn DeleteCategory(&self) -> HRESULT;
+        pub fn EnumerateCategoryDestinations(&self) -> HRESULT;
+        pub fn RemoveDestination(&self, item: *mut c_void) -> HRESULT;
+    }
+
+    pub enum Automatic {
+        First(IAutomatic),
+        Second(IAutomatic2),
+    }
+    impl Automatic {
+        pub fn of(id: &str) -> Result<Automatic> {
+            unsafe {
+                let u: IUnknown = CoCreateInstance(&AUTOMATIC, None, CLSCTX_INPROC_SERVER)?;
+                let (id, no) = (HSTRING::from(id), PCWSTR::null());
+                if let Ok(a) = u.cast::<IAutomatic>() {
+                    a.Initialize(PCWSTR(id.as_ptr()), no, no).ok()?;
+                    return Ok(Automatic::First(a));
+                }
+                let a: IAutomatic2 = u.cast()?;
+                a.Initialize(PCWSTR(id.as_ptr()), no, no).ok()?;
+                Ok(Automatic::Second(a))
+            }
+        }
+        pub fn pinned(&self) -> Result<IObjectArray> {
+            let mut p = std::ptr::null_mut();
+            unsafe {
+                match self {
+                    Automatic::First(a) => a.GetList(0, 50, &IObjectArray::IID, &mut p),
+                    Automatic::Second(a) => a.GetList(0, 50, 1, &IObjectArray::IID, &mut p),
+                }
+                .and_then(|| Type::from_abi(p))
+            }
+        }
+        pub fn pin(&self, item: &IUnknown, on: bool) -> Result<()> {
+            let at = if on { -1 } else { -2 };
+            unsafe {
+                match self {
+                    Automatic::First(a) => a.PinItem(item.as_raw(), at),
+                    Automatic::Second(a) => a.PinItem(item.as_raw(), at),
+                }
+                .ok()
+            }
+        }
+    }
+    /// Take something out of a group the app made.
+    pub fn drop_own(id: &str, item: &IUnknown) -> Result<()> {
+        unsafe {
+            let u: IUnknown = CoCreateInstance(&OWN, None, CLSCTX_INPROC_SERVER)?;
+            let id = HSTRING::from(id);
+            if let Ok(o) = u.cast::<IOwn>() {
+                o.SetApplicationID(PCWSTR(id.as_ptr())).ok()?;
+                return o.RemoveDestination(item.as_raw()).ok();
+            }
+            let o: IOwn2 = u.cast()?;
+            o.SetApplicationID(PCWSTR(id.as_ptr())).ok()?;
+            o.RemoveDestination(item.as_raw()).ok()
+        }
+    }
+}
+
+static CAN_PIN: AtomicBool = AtomicBool::new(false);
+/// Whether this Windows lets us pin. Known once a list was read.
+pub fn can_pin() -> bool {
+    CAN_PIN.load(Relaxed)
+}
+
+/// The object Windows knows an item by.
+fn object(item: &Opens) -> Result<IUnknown> {
+    match item {
+        Opens::File(p) => unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(p), None)?.cast() },
+        Opens::Link(b) => load(b).ok_or(E_INVALIDARG)?.0.cast(),
+    }
+}
+/// Pin an item to the jump list of `id`, or take the pin away. Slow: runs on a worker thread.
+pub fn pin(id: &str, item: &Opens, on: bool) -> Result<()> {
+    inner::Automatic::of(id)?.pin(&object(item)?, on)
+}
+/// Take an item off the jump list of `id`: a used document, or something from a group the app made.
+pub fn remove(id: &str, item: &Opens, own: bool) -> Result<()> {
+    let object = object(item)?;
+    if own {
+        return inner::drop_own(id, &object);
+    }
+    unsafe {
+        let d: IApplicationDestinations = CoCreateInstance(&ApplicationDestinations, None, CLSCTX_INPROC_SERVER)?;
+        d.SetAppID(&HSTRING::from(id))?;
+        d.RemoveDestination(&object)
     }
 }
 
@@ -107,11 +245,17 @@ fn document(path: &str) -> Option<Item> {
         // Such as "This PC".
         unsafe { take(SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(&path), None).ok()?.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?) }
     };
-    Some(Item { name, icon: if far { String::new() } else { path.clone() }, opens: Opens::File(path) })
+    Some(Item { name, key: String::new(), icon: if far { String::new() } else { path.clone() }, opens: Opens::File(path) })
 }
 
 fn pinned(id: &str) -> Option<Vec<Item>> {
+    let list = inner::Automatic::of(id);
+    CAN_PIN.store(list.is_ok(), Relaxed);
     let f = file(id, "AutomaticDestinations", "automaticDestinations-ms").filter(|f| f.exists())?;
+    if let Ok(v) = list.and_then(|l| all(&l.pinned()?)) {
+        return Some(v);
+    }
+    // Without the inner ways, documents at least can be read from the file.
     unsafe {
         let s = StgOpenStorage(&HSTRING::from(f.as_os_str()), None, STGM_READ | STGM_SHARE_DENY_WRITE, None, 0).ok()?;
         let s = s.OpenStream(w!("DestList"), None, STGM_READ | STGM_SHARE_EXCLUSIVE, 0).ok()?;
@@ -166,6 +310,9 @@ fn link(b: &[u8]) -> Option<(Option<Item>, usize)> {
         return Some((None, len));
     }
     let target = path(&l);
+    let mut args = vec![0u16; 32_768];
+    let args = unsafe { l.GetArguments(&mut args) }.map_or(String::new(), |_| text(&args));
+    let key = if target.is_empty() { String::new() } else { format!("{}\n{args}", target.to_lowercase()) };
     let mut name = plain(prop(&l, &PKEY_Title));
     if name.is_empty() {
         let mut b = [0u16; 1024];
@@ -181,7 +328,7 @@ fn link(b: &[u8]) -> Option<(Option<Item>, usize)> {
         (true, _) => target,
         _ => format!("{}{index}|{at}", crate::apps::IN_FILE),
     };
-    Some(((!name.is_empty()).then(|| Item { name, icon, opens: Opens::Link(b[..len].to_vec()) }), len))
+    Some(((!name.is_empty()).then(|| Item { name, key, icon, opens: Opens::Link(b[..len].to_vec()) }), len))
 }
 
 /// Open an item of the jump list of `id`. Slow: runs on a worker thread.
@@ -316,6 +463,82 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&dir);
         assert!(ran);
+    }
+    /// Uses the real folder of jump lists, under the name of an app that does not exist.
+    #[test]
+    #[ignore = "writes to the jump lists of the user, and cleans up after itself"]
+    fn pinned_unpinned_and_removed() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let id = format!("Smooth.Test.{}", std::process::id());
+        let dir = PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join(&id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = dir.join("smooth-one.txt");
+        std::fs::write(&doc, "x").unwrap();
+        let app = HSTRING::from(&id);
+        let own = || -> Result<ICustomDestinationList> {
+            unsafe {
+                let l: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+                l.SetAppID(&app)?;
+                Ok(l)
+            }
+        };
+        let write = || -> Result<()> {
+            unsafe {
+                let l = own()?;
+                let mut slots = 0;
+                let _: IObjectArray = l.BeginList(&mut slots)?;
+                let sites: Common::IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+                for name in ["a", "b"] {
+                    let s: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                    s.SetPath(&HSTRING::from(std::env::current_exe().unwrap().as_os_str()))?;
+                    s.SetArguments(&HSTRING::from(name))?;
+                    let p: IPropertyStore = s.cast()?;
+                    p.SetValue(&PKEY_Title, &PROPVARIANT::from(name))?;
+                    p.Commit()?;
+                    sites.AddObject(&s)?;
+                }
+                l.AppendCategory(w!("Sites"), &sites)?;
+                l.CommitList()
+            }
+        };
+        let see = |want: &[(&str, &[&str])]| {
+            let got: Vec<(String, Vec<String>)> =
+                list(&id, true).into_iter().map(|g| (if let Kind::Named(n) = g.kind { n } else { format!("{:?}", g.kind) }, g.items.into_iter().map(|i| i.name).collect())).collect();
+            let same = got.len() == want.len() && got.iter().zip(want).all(|(a, b)| a.0 == b.0 && a.1 == b.1);
+            if same {
+                Ok(())
+            } else {
+                Err(format!("{got:?} instead of {want:?}"))
+            }
+        };
+        let run = || -> std::result::Result<(), String> {
+            let said = |what: &str| {
+                let what = what.to_string();
+                move |e: Error| format!("{what}: {e}")
+            };
+            let file = Opens::File(doc.to_string_lossy().into_owned());
+            pin(&id, &file, true).map_err(said("pin"))?;
+            see(&[("Pinned", &["smooth-one.txt"])])?;
+            pin(&id, &file, false).map_err(said("unpin"))?;
+            see(&[])?;
+            write().map_err(said("write"))?;
+            see(&[("Sites", &["a", "b"])])?;
+            let site = |n: usize| list(&id, true).last().unwrap().items[n].opens.clone();
+            let (a, b) = (site(0), site(1));
+            pin(&id, &b, true).map_err(said("pin a shortcut"))?;
+            see(&[("Pinned", &["b"]), ("Sites", &["a"])])?;
+            remove(&id, &a, true).map_err(said("remove"))?;
+            see(&[("Pinned", &["b"])])?;
+            pin(&id, &b, false).map_err(said("unpin a shortcut"))?;
+            see(&[("Sites", &["b"])])
+        };
+        let r = run();
+        let _ = own().and_then(|l| unsafe { l.DeleteList(&app) });
+        for (folder, end) in [("AutomaticDestinations", "automaticDestinations-ms"), ("CustomDestinations", "customDestinations-ms")] {
+            let _ = std::fs::remove_file(file(&id, folder, end).unwrap());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        r.unwrap();
     }
     #[test]
     fn a_missing_document_is_left_out() {

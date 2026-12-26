@@ -12,7 +12,7 @@ pub enum Kind {
     Named(String),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Opens {
     /// A document or folder, opened with the app it is listed for.
     File(String),
@@ -20,15 +20,17 @@ pub enum Opens {
     Link(Vec<u8>),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub name: String,
+    /// What tells a shortcut from others: its target and arguments. Empty for documents.
+    pub key: String,
     /// The key of its picture; empty for that of the app.
     pub icon: String,
     pub opens: Opens,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub kind: Kind,
     pub items: Vec<Item>,
@@ -132,7 +134,7 @@ pub fn tidy(mut v: Vec<Group>) -> Vec<Group> {
         Kind::Tasks => 2,
         _ => 1,
     });
-    let mut seen: Vec<String> = vec![];
+    let (mut seen, mut links): (Vec<String>, Vec<String>) = (vec![], vec![]);
     for g in &mut v {
         g.items.retain(|i| match &i.opens {
             Opens::File(p) => {
@@ -143,7 +145,12 @@ pub fn tidy(mut v: Vec<Group>) -> Vec<Group> {
                 }
                 new
             }
-            Opens::Link(_) => true,
+            // The app may well list something twice itself.
+            Opens::Link(_) if g.kind == Kind::Pinned => {
+                links.push(i.key.clone());
+                true
+            }
+            Opens::Link(_) => i.key.is_empty() || g.kind == Kind::Tasks || !links.contains(&i.key),
         });
     }
     v.retain(|g| !g.items.is_empty());
@@ -237,13 +244,20 @@ mod tests {
     }
 
     fn group(kind: Kind, names: &[&str]) -> Group {
-        Group { kind, items: names.iter().map(|n| Item { name: n.to_string(), icon: String::new(), opens: Opens::File(n.to_string()) }).collect() }
+        Group { kind, items: names.iter().map(|n| Item { name: n.to_string(), key: String::new(), icon: String::new(), opens: Opens::File(n.to_string()) }).collect() }
     }
     #[test]
     fn pinned_first_tasks_last_and_nothing_twice() {
         let v = tidy(vec![group(Kind::Tasks, &["t"]), group(Kind::Recent, &["a", "B"]), group(Kind::Frequent, &["b", "a"]), group(Kind::Pinned, &["b"])]);
         let names: Vec<_> = v.iter().map(|g| g.items.iter().map(|i| i.name.as_str()).collect::<String>()).collect();
         assert_eq!(names, ["b", "a", "t"]);
+    }
+    #[test]
+    fn a_pinned_shortcut_is_not_shown_again() {
+        let link = |key: &str| Item { name: "x".into(), key: key.into(), icon: String::new(), opens: Opens::Link(vec![]) };
+        let g = |kind, keys: &[&str]| Group { kind, items: keys.iter().map(|k| link(k)).collect() };
+        let v = tidy(vec![g(Kind::Named("Sites".into()), &["a", "b", "b", ""]), g(Kind::Tasks, &["a"]), g(Kind::Pinned, &["a", ""])]);
+        assert_eq!(v.iter().map(|g| g.items.len()).collect::<Vec<_>>(), [2, 3, 1]);
     }
     #[test]
     fn pinned_and_tasks_keep_their_place() {

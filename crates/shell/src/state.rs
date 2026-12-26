@@ -64,6 +64,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// An item of the jump list of an app, and the group it is in.
+    Jump(String, Rc<smooth_core::jump::Item>, smooth_core::jump::Kind),
     Bar,
     Power,
     /// The languages to choose from.
@@ -183,6 +185,10 @@ pub enum Act {
     Jump(Option<String>),
     /// Open something from the jump list of an app.
     JumpTo(String, Rc<smooth_core::jump::Item>),
+    /// Pin it there, or take the pin away.
+    JumpPin(String, Rc<smooth_core::jump::Item>, bool),
+    /// Take it off the list. `true`: the app itself put it there.
+    JumpRemove(String, Rc<smooth_core::jump::Item>, bool),
     /// Open or close a folder of the programs.
     Fold(String),
     RunDialog,

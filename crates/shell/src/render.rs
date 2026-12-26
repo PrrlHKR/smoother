@@ -108,7 +108,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "classic" => What::Start,
         "jump" => {
             use smooth_core::jump::{Group, Item, Kind, Opens};
-            let item = |name: &str| Item { name: name.into(), icon: r"C:\Windows\win.ini".into(), opens: Opens::File(format!(r"C:\Demo\{name}")) };
+            let item = |name: &str| Item { name: name.into(), key: String::new(), icon: r"C:\Windows\win.ini".into(), opens: Opens::File(format!(r"C:\Demo\{name}")) };
             let group = |kind, names: &[&str]| Group { kind, items: names.iter().map(|n| item(n)).collect() };
             let list = vec![
                 group(Kind::Pinned, &["Budget.txt"]),
@@ -232,6 +232,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-jump" => {
+            use smooth_core::jump::{Item, Kind, Opens};
+            let item = Item { name: "Budget.txt".into(), key: String::new(), icon: String::new(), opens: Opens::File(r"C:\Demo\Budget.txt".into()) };
+            What::Menu(Menu::Jump("Notes".into(), item.into(), Kind::Recent))
+        }
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),

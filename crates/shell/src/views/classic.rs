@@ -194,9 +194,10 @@ fn jumps(ui: &mut Ui, mut a: Rect, id: &str) {
         ui.text(title, a.cut_top(JUMP).inset(10.0, 0.0), 11.5, 600, c.dim);
         for i in &group.items[..n] {
             let mut r = a.cut_top(JUMP).inset(0.0, 0.5);
-            let s = ui.spot(r, &i.name, 8.0, Act::JumpTo(id.into(), Rc::new(i.clone())));
+            let item = Rc::new(i.clone());
+            let s = ui.spot(r, &i.name, 8.0, Act::JumpTo(id.into(), item.clone()));
+            s.alt = Act::Open(What::Menu(Menu::Jump(id.into(), item, group.kind.clone())));
             if let Opens::File(p) = &i.opens {
-                s.alt = Act::Open(What::Menu(Menu::File(p.clone())));
                 s.tip = Some(p.clone());
             }
             r.cut_left(9.0);

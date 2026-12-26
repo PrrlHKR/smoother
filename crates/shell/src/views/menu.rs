@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
+use smooth_core::jump::{Kind, Opens};
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
@@ -85,6 +86,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
+        }
+        Menu::Jump(id, item, kind) => {
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::JumpTo(id.clone(), item.clone()))];
+            if let Opens::File(path) = &item.opens {
+                v.push(i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())));
+                v.push(i(g::COPY, tr("Copy the path"), Act::Copy(path.clone())));
+            }
+            // Tasks belong to the app.
+            let pinned = *kind == Kind::Pinned;
+            if *kind != Kind::Tasks {
+                v.push(None);
+                if smooth_platform::jump::can_pin() {
+                    let (glyph, label) = if pinned { (g::UNPIN, tr("Unpin from this list")) } else { (g::PIN, tr("Pin to this list")) };
+                    v.push(i(glyph, label, Act::JumpPin(id.clone(), item.clone(), !pinned)));
+                }
+                if !pinned {
+                    v.push(i(g::HIDE, tr("Remove from this list"), Act::JumpRemove(id.clone(), item.clone(), matches!(kind, Kind::Named(_)))));
+                }
+            }
+            v
         }
         Menu::Bar => {
             let mut v = vec![];

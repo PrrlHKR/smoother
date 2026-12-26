@@ -185,6 +185,14 @@ impl App {
                     smooth_platform::jump::open(&id, &opens);
                 });
             }
+            Act::JumpPin(id, item, on) => {
+                let opens = item.opens.clone();
+                jobs::change_jump(&self.link, id, self.st.cfg.search.recent, move |id| smooth_platform::jump::pin(id, &opens, on));
+            }
+            Act::JumpRemove(id, item, own) => {
+                let opens = item.opens.clone();
+                jobs::change_jump(&self.link, id, self.st.cfg.search.recent, move |id| smooth_platform::jump::remove(id, &opens, own));
+            }
             Act::Fold(key) => {
                 if !self.st.unfolded.remove(&key) {
                     self.st.unfolded.insert(key);
