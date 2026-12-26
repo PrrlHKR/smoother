@@ -266,7 +266,130 @@ impl App {
                 }
             }
         }
+        self.point_side(hit, spot.as_ref().and_then(|s| s.side.as_ref()));
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+    }
+
+    /// How many folders lie under this surface: Start is the ground they open from.
+    fn depth_of(slot: Slot) -> Option<usize> {
+        match slot {
+            Slot::Pop => Some(0),
+            Slot::Side(i) => Some(i as usize + 1),
+            _ => None,
+        }
+    }
+    /// Pointing at a line opens its folder to the side after a moment, and closes those of other lines. The moment is long enough
+    /// to cross other lines on the way into an open folder.
+    fn point_side(&mut self, hit: Option<(isize, Slot, Option<Place>)>, key: Option<&String>) {
+        self.cancel(Tick::Side);
+        let Some((_, slot, Some(_))) = hit else { return };
+        let Some(n) = Self::depth_of(slot).filter(|_| self.panel() == Some(&What::Start)) else { return };
+        let open = self.st.sides.get(n);
+        if open != key {
+            self.after(Tick::Side, if open.is_some() { 400 } else { 250 });
+        }
+    }
+    /// The pointer has rested on a line of Start or of a folder.
+    pub fn side_pointed(&mut self) {
+        let Some((win, slot, Some(place))) = self.hover else { return };
+        let (Some(depth), Some(n)) = (Self::depth_of(slot), self.index(win)) else { return };
+        if !matches!(self.grab, Grab::None) || self.shown.menu.is_some() {
+            return;
+        }
+        let Some((key, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.side.clone(), r)) else { return };
+        match key {
+            Some(k) => self.open_side(k, slot, r, self.screens[n].m.id),
+            None => {
+                self.shown.sides.truncate(depth);
+                self.side_wanted = None;
+            }
+        }
+    }
+    /// A line was clicked, or chosen with the keyboard.
+    pub fn side(&mut self, key: String, at: At) {
+        let Some(depth) = Self::depth_of(at.slot) else { return };
+        if self.st.sides.get(depth) == Some(&key) {
+            self.shown.sides.truncate(depth);
+        } else {
+            self.open_side(key, at.slot, at.from, at.monitor);
+        }
+    }
+    fn open_side(&mut self, key: String, slot: Slot, line: Rect, monitor: isize) {
+        let Some(depth) = Self::depth_of(slot).filter(|d| *d < 8) else { return };
+        let Some(mut from) = self.screen(monitor).and_then(|s| Some(s.surface(slot)?.rect)) else { return };
+        if depth == 0 && key.starts_with(crate::views::side::PROGRAMS) {
+            // Its line is in the left column, so it opens over the right one.
+            from.w = line.right() + 8.0 - from.x;
+        }
+        (from.y, from.h) = (line.y, line.h);
+        self.shown.sides.truncate(depth);
+        if depth == 0 && self.st.jump.take().is_some() {
+            self.dirty |= topic::VIEW;
+        }
+        let p = Panel { what: What::Side(depth as u8, key.clone()), monitor, from };
+        if crate::views::side::ready(&self.st, &key) {
+            self.side_wanted = None;
+            return self.show_side(p);
+        }
+        // It opens when its contents are here.
+        if self.side_wanted.as_ref().is_none_or(|w| w.what != p.what) {
+            crate::jobs::folder(&self.link, key);
+        }
+        self.side_wanted = Some(p);
+    }
+    pub fn show_side(&mut self, p: Panel) {
+        let What::Side(depth, _) = p.what else { return };
+        // What it opens from may be gone by now.
+        if self.panel() != Some(&What::Start) || self.shown.sides.len() < depth as usize {
+            return;
+        }
+        self.hide_tip();
+        self.shown.sides.truncate(depth as usize);
+        self.shown.sides.push(p);
+        self.dirty |= topic::VIEW;
+    }
+    /// Folders are open only as long as the lines they belong to are there.
+    pub fn trim_sides(&mut self) {
+        let start = self.panel() == Some(&What::Start) && self.st.cfg.bar.start_menu == smooth_core::config::StartMenu::Classic;
+        if !start || self.st.jump.is_some() || !self.st.draft(Field::Search).trim().is_empty() {
+            self.shown.sides.clear();
+            self.side_wanted = None;
+        }
+        let open = self.shown.sides.iter().filter_map(|p| if let What::Side(_, k) = &p.what { Some(k) } else { None });
+        if !open.clone().eq(self.st.sides.iter()) {
+            self.st.sides = open.cloned().collect();
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// The arrow keys go into folders and out of them. `false`: the key means something else.
+    fn side_key(&mut self, k: VIRTUAL_KEY) -> bool {
+        let inside = matches!(self.focus, Some((_, Slot::Side(_), _)));
+        match k {
+            VK_ESCAPE | VK_LEFT if !self.shown.sides.is_empty() && (inside || k == VK_ESCAPE) => {
+                let from = self.shown.sides.pop();
+                self.side_wanted = None;
+                if let (true, Some(What::Side(depth, key))) = (inside, from.map(|p| p.what)) {
+                    // Back to the line it was opened from.
+                    let slot = depth.checked_sub(1).map_or(Slot::Pop, Slot::Side);
+                    self.focus_side = Some((slot, Some(key)));
+                }
+                self.dirty |= topic::VIEW;
+                true
+            }
+            VK_RIGHT => {
+                let Some((w, slot, p)) = self.focus else { return false };
+                let Some(n) = self.index(w) else { return false };
+                let Some((key, r)) = self.screens[n].spot(slot, p).and_then(|(s, r)| Some((s.side.clone()?, r))) else { return false };
+                let Some(depth) = Self::depth_of(slot) else { return false };
+                self.focus_side = Some((Slot::Side(depth as u8), None));
+                if self.st.sides.get(depth) != Some(&key) {
+                    self.open_side(key, slot, r, self.screens[n].m.id);
+                }
+                self.dirty |= topic::VIEW;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Tooltips, and pictures of an app's windows when pointing at it.
@@ -442,6 +565,7 @@ impl App {
                 }
                 let at = At { monitor, slot, from, x, y };
                 match button {
+                    Button::Left if matches!(spot.act, Act::Toggle(What::Start)) && win::held(VK_SHIFT) => self.windows_start(),
                     Button::Left => self.act(spot.act, at),
                     Button::Right => {
                         // The menu is about this one, so the card next to the results should be too.
@@ -797,6 +921,10 @@ impl App {
         }
         let menu = self.shown.menu.is_some();
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        self.focus_side = None;
+        if !menu && self.side_key(k) {
+            return;
+        }
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.jump.is_some() => return self.act(Act::Jump(None), self.keyboard()),
@@ -876,7 +1004,8 @@ impl App {
     pub fn front(&self) -> Option<(usize, Slot)> {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
-        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
+        let side = self.shown.sides.len().checked_sub(1).map(|i| Slot::Side(i as u8));
+        let slot = [Some(Slot::Menu), side, Some(Slot::Sheet), Some(Slot::Pop)].into_iter().flatten().find(|s| self.screens[n].surface(*s).is_some());
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
@@ -998,6 +1127,20 @@ impl App {
             let there = self.index(w).is_some_and(|n| self.screens[n].spot(slot, p).is_some());
             self.show_focus(there.then_some((w, slot, p)));
         }
+        // The keyboard follows into a folder that has opened, and back to its line.
+        if let Some((slot, key)) = self.focus_side.clone() {
+            let place = self.front().and_then(|(n, _)| {
+                let s = self.screens[n].surface(slot)?;
+                let all = s.page.order();
+                Some((n, all.into_iter().find(|p| key.is_none() || s.page.spot(*p).is_some_and(|s| s.side == key))))
+            });
+            if let Some((n, p)) = place {
+                self.focus_side = None;
+                if let Some(p) = p {
+                    self.focus_on(n, slot, p);
+                }
+            }
+        }
         if let (Some((w, x, y)), Grab::None) = (self.pointer, &self.grab) {
             if let Some(n) = self.index(w) {
                 let over = self.hover;
@@ -1043,6 +1186,7 @@ impl App {
         };
         match k {
             Key::Win => toggle(self, What::Start, true),
+            Key::WindowsStart => self.windows_start(),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),

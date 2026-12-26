@@ -10,7 +10,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use windows::core::{w, Error, HSTRING};
+use windows::core::{Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
@@ -22,7 +22,7 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smoother";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -49,10 +49,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth")
+    folder("LOCALAPPDATA", r"Programs\Smoother")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smoother.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -159,7 +159,7 @@ pub fn failed(e: &Error) {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("Smooth"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), &HSTRING::from(APP), MB_OK | MB_ICONERROR);
     }
 }
 

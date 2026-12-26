@@ -46,6 +46,8 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    /// The pointer rests on a line that opens to the side, or no longer does.
+    Side,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -183,6 +185,10 @@ pub struct App {
     pub turned: i32,
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
+    /// Where the keyboard goes once it is there: a surface, and the folder whose line is meant in it, or else the first line.
+    pub focus_side: Option<(Slot, Option<String>)>,
+    /// A folder that opens as soon as its contents are known.
+    pub side_wanted: Option<Panel>,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
     pub focus_name: String,
@@ -300,6 +306,8 @@ impl App {
             turned: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,
+            focus_side: None,
+            side_wanted: None,
             focus: None,
             focus_name: String::new(),
             soft: false,
@@ -430,6 +438,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.trim_sides();
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -612,6 +621,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Side => self.side_pointed(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1098,6 +1108,12 @@ impl App {
                 }
                 self.dirty |= topic::APPS;
             }
+            Msg::Folder(key, v) => {
+                st.folders.insert(key.clone(), v);
+                if let Some(p) = self.side_wanted.take_if(|p| matches!(&p.what, What::Side(_, k) if *k == key)) {
+                    self.show_side(p);
+                }
+            }
             Msg::JumpFailed(why) => self.say(tr("That did not work"), &why),
             Msg::Recent(v) => {
                 st.recent = v;
@@ -1259,6 +1275,7 @@ impl App {
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
+        self.st.bars = self.screens.iter().map(|s| (s.m.id, s.m.name.clone())).collect();
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1722,6 +1739,7 @@ impl App {
                 self.refresh_apps();
                 self.st.all_programs = false;
                 self.st.jump = None;
+                self.st.folders.clear();
                 self.st.unfolded.clear();
                 if self.st.cfg.bar.start_menu == smooth_core::config::StartMenu::Classic {
                     jobs::programs(&self.link);

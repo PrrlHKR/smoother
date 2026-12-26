@@ -13,6 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Key {
     /// The Windows key on its own.
     Win,
+    /// Shift and the Windows key, and nothing else: the Start menu of Windows.
+    WindowsStart,
     /// Win+1…9, counted from 0; with Shift: a new window.
     App(usize, bool),
     Quick,
@@ -72,6 +74,8 @@ struct Machine {
     kept: bool,
     /// Ctrl, Alt or Shift was held too, as at the beginning of a shortcut. Then letting go of Win does not mean Start.
     with: bool,
+    /// Shift, and neither Ctrl nor Alt.
+    with_shift: bool,
     alt: bool,
     shift: bool,
     alt_kept: bool,
@@ -91,6 +95,7 @@ impl Default for Machine {
             used: false,
             kept: false,
             with: false,
+            with_shift: false,
             alt: false,
             shift: false,
             alt_kept: false,
@@ -198,6 +203,7 @@ impl Machine {
                     if !was && !self.win {
                         let with = self.alt || self.shift || self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
                         (self.win, self.win_async, self.used, self.with, self.kept, self.win_at) = (true, false, false, with, false, now);
+                        self.with_shift = self.shift && !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize];
                         self.hidden = on.deaf && (on.win || on.win_only);
                     }
                     if self.hidden {
@@ -212,6 +218,8 @@ impl Machine {
                         out.mask = true;
                         if !self.kept && !self.with {
                             out.key = Some(Key::Win);
+                        } else if !self.kept && self.with_shift {
+                            out.key = Some(Key::WindowsStart);
                         }
                     }
                 }
@@ -449,6 +457,20 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
+    }
+    #[test]
+    fn shift_and_win_open_the_start_of_windows() {
+        const SHIFT: u16 = VK_LSHIFT.0;
+        for up in [[SHIFT, LWIN], [LWIN, SHIFT]] {
+            let v = run(&mut Machine::default(), &ALL, &[(SHIFT, true), (LWIN, true), (up[0], false), (up[1], false)]);
+            assert_eq!(v.iter().filter_map(|v| v.key).collect::<Vec<_>>(), [Key::WindowsStart]);
+            assert!(v.iter().any(|v| v.mask), "Windows does not open it a second time");
+        }
+        // Not after a shortcut, not with Ctrl, and not when Win is left to Windows.
+        for keys in [&[(SHIFT, true), (LWIN, true), (0x53, true), (0x53, false), (LWIN, false)][..], &[(VK_LCONTROL.0, true), (SHIFT, true), (LWIN, true), (LWIN, false)]] {
+            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| v.key.is_none()));
+        }
+        assert!(run(&mut Machine::default(), &On { win: false, ..ALL }, &[(SHIFT, true), (LWIN, true), (LWIN, false)]).iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {
@@ -692,11 +714,10 @@ mod tests {
     fn win_release_after_modifiers_or_without_press() {
         const CTRL: u16 = VK_LCONTROL.0;
         const SHIFT: u16 = VK_LSHIFT.0;
-        // Modifiers held before Win, or Shift pressed with Win, must not open Start on Win release.
+        // Modifiers held before Win, or Shift pressed after it, must not open Start on Win release. Shift held before it opens that of Windows.
         for keys in [
             &[(CTRL, true), (LWIN, true), (LWIN, false), (CTRL, false)][..],
             &[(ALT, true), (LWIN, true), (LWIN, false), (ALT, false)][..],
-            &[(SHIFT, true), (LWIN, true), (LWIN, false), (SHIFT, false)][..],
             &[(LWIN, true), (SHIFT, true), (SHIFT, false), (LWIN, false)][..],
         ] {
             assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| v.key.is_none()));

@@ -8,7 +8,7 @@
 //! commas between them. They are understood next to the English ones.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// What the user's setting says to follow the system.
 pub const AUTO: &str = "auto";
@@ -292,7 +292,18 @@ pub fn decimal_comma() -> bool {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
-    current().texts().one.get(en).copied().unwrap_or(en)
+    renamed(current().texts().one.get(en).copied().unwrap_or(en))
+}
+/// The texts are those of the original and call the program Smooth. Changing them here instead of in 16 files leaves nothing to merge.
+fn renamed(text: &'static str) -> &'static str {
+    const THEIRS: &str = "Smooth";
+    static DONE: OnceLock<Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    if !text.contains(THEIRS) {
+        return text;
+    }
+    let mut done = DONE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    // There are only a handful, and each is made once.
+    done.entry(text).or_insert_with(|| text.replace(THEIRS, crate::APP).leak())
 }
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {

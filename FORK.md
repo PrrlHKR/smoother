@@ -1,6 +1,6 @@
 # About this fork
 
-This is [fursonek/smooth](https://github.com/fursonek/smooth) with a Windows 7 style Start button and menu, and a bar that can be arranged.
+Smoother is a fork of [fursonek/smooth](https://github.com/fursonek/smooth) with a Windows 7 style Start button and menu, and a bar that can be arranged.
 
 ## What is different
 
@@ -9,11 +9,16 @@ Everything is under *Settings → Bar*.
 | Setting | Choices |
 |---|---|
 | Alignment | on the left, centered, on the right, or spread out evenly |
-| Start button | a glass orb like the one in Windows 7, or the mark of Smooth |
+| Start button | a glass orb like the one in Windows 7, or the mark of the program |
 | Start menu | classic (two columns, *All programs*, search at the bottom), or the original tiles |
+| Folders open to the side | point at Documents, This PC and the others to look into them, as deep as you like; *All programs* can do the same |
+| Open apps | on each screen only its own (our default), all on the main one, or all everywhere |
+| Screen | with several screens, each has its own choice of islands |
 
 - Start is an island of its own. It stands in the left corner while it is first in the row. Drag it anywhere else along the bar, and back.
 - Every island can be dragged, including the pill.
+- Right-click Start for its settings.
+- `Shift`+click on Start, or `Shift`+`Win` with `Shift` first, opens the Start menu of Windows.
 - The classic menu always opens above the Start button.
 - Programs with a jump list have an arrow. It shows what is pinned, recent files and tasks in place of the folders on the right; `Esc` goes back.
   Right-click an entry to pin, unpin or remove it. That changes the list Windows keeps, so its own taskbar shows the same.
@@ -22,8 +27,16 @@ Everything is under *Settings → Bar*.
 - The built-in updater looks for releases of this fork. Otherwise *Update now* would replace this version with the original.
 
 The classic menu is new Rust code modeled on the Windows 7 style of [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu). It contains none of
-Open-Shell's code, so changes there cannot be merged; they have to be rebuilt here. Not covered yet: submenus that open to the side,
-the one-column and two-column classic styles, skins, drag and drop, and most of its settings.
+Open-Shell's code, so changes there cannot be merged; they have to be rebuilt here. Not covered yet: the one-column and two-column classic styles, skins, drag and drop, and most of its settings.
+
+## The name
+
+Only what people see is called Smoother: the name in the program, its folders, the repository. The code still says Smooth, and so do the
+texts in `crates/core/src/lang`; `tr` puts the new name in. That keeps merges easy. The file is still `smooth.exe`.
+
+## Running the latest code
+
+`run-latest.ps1` builds this folder, installs the result for the current user, and starts it in place of the copy that is running.
 
 ## Getting updates from the original
 

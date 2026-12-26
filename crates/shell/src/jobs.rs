@@ -52,6 +52,8 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// The jump list of an app.
     Jump(String, Vec<smooth_core::jump::Group>),
+    /// What is in a folder.
+    Folder(String, Vec<os::folders::Entry>),
     /// Windows would not change one.
     JumpFailed(String),
     /// The shortcuts in the folders of the Start menu, by their place there.
@@ -303,6 +305,14 @@ pub fn jumps(link: &Link, ids: Vec<String>, documents: bool) {
             let v = os::jump::list(&id, documents);
             link.send(Msg::Jump(id, v));
         }
+    });
+}
+/// Look into a folder. Nothing waits for it: a drive may have to wake up.
+pub fn folder(link: &Link, key: String) {
+    let link = link.clone();
+    thread("folder", move || {
+        let v = os::folders::list(&key);
+        link.send(Msg::Folder(key, v));
     });
 }
 /// Change the jump list of an app, and read it again.

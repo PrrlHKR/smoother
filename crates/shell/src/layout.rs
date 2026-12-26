@@ -18,7 +18,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let screen = st.screen_name(ctx.monitor);
+    let mut items: Vec<_> = order.iter().filter(|i| st.cfg.bar.shows(**i, screen)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -89,6 +90,13 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// A folder that opens to the side: `from` is as wide as what it opens from, and as high as its line there.
+pub fn aside(st: &State, ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    let right = from.right() - 4.0;
+    let x = if right + s.0 > ctx.w - MARGIN { from.x + 4.0 - s.0 } else { right };
+    let (top, bottom) = if st.cfg.bar.edge == Edge::Bottom { (MARGIN, ctx.h - STRIP) } else { (STRIP, ctx.h - MARGIN) };
+    rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), (from.y - 8.0).clamp(top, (bottom - s.1).max(top)), s.0, s.1)
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
@@ -112,6 +120,16 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn folders_open_where_there_is_room() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let s = (240.0, 400.0);
+        assert_eq!(aside(&st, ctx, rect(10.0, 300.0, 520.0, 34.0), s), rect(526.0, 292.0, 240.0, 400.0));
+        assert_eq!(aside(&st, ctx, rect(1400.0, 300.0, 500.0, 34.0), s).right(), 1404.0, "to the left at the edge of the screen");
+        assert_eq!(aside(&st, ctx, rect(10.0, 900.0, 520.0, 34.0), s).bottom(), 1080.0 - STRIP, "above the bar");
+        st.cfg.bar.edge = Edge::Top;
+        assert_eq!(aside(&st, ctx, rect(10.0, 0.0, 520.0, 34.0), s).y, STRIP);
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

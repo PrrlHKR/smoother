@@ -237,6 +237,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let item = Item { name: "Budget.txt".into(), key: String::new(), icon: String::new(), opens: Opens::File(r"C:\Demo\Budget.txt".into()) };
             What::Menu(Menu::Jump("Notes".into(), item.into(), Kind::Recent))
         }
+        "menu-orb" => What::Menu(Menu::Start),
+        "side" => {
+            use smooth_platform::folders::Entry;
+            let entry = |name: &str, folder| Entry { name: name.into(), opens: format!(r"C:\Demo\{name}"), folder, icon: if folder { r"C:\Windows" } else { r"C:\Windows\win.ini" }.into() };
+            let list = vec![
+                entry("Letters", true),
+                entry("Recipes", true),
+                entry("Budget.txt", false),
+                entry("A very long name that does not fit into the menu at all.txt", false),
+                entry("Ideas.txt", false),
+            ];
+            st.folders.insert("demo".into(), list);
+            st.sides = vec!["demo".into(), r"C:\Demo\Recipes".into()];
+            What::Side(0, "demo".into())
+        }
+        "side-programs" => What::Side(0, crate::views::side::PROGRAMS.into()),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
@@ -527,6 +543,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
+    st.bars = vec![(0, r"\\.\DISPLAY1".into()), (1, r"\\.\DISPLAY2".into())];
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

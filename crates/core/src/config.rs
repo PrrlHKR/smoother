@@ -201,7 +201,12 @@ pub struct Bar {
     pub align: Align,
     pub start_button: StartButton,
     pub start_menu: StartMenu,
+    /// Whether folders in the classic menu open to the side, and whether "All programs" does.
+    pub start_sides: bool,
+    pub programs_aside: bool,
     pub order: Vec<Island>,
+    /// Islands of `order` that some screens go without, by the names Windows has for the screens.
+    pub off: BTreeMap<String, Vec<Island>>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -235,6 +240,40 @@ impl Bar {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
             }
+        }
+    }
+}
+
+impl Bar {
+    /// Whether an island is on the bar of a screen.
+    pub fn shows(&self, i: Island, screen: &str) -> bool {
+        self.order.contains(&i) && (i.fixed() || !self.off.get(screen).is_some_and(|v| v.contains(&i)))
+    }
+    /// Show or hide an island on one of the `all` screens there are now, and leave it as it is on the others.
+    pub fn show(&mut self, i: Island, screen: &str, on: bool, all: &[String]) {
+        let shown: Vec<&String> = all.iter().filter(|s| if *s == screen { on } else { self.shows(i, s) }).collect();
+        for s in all {
+            let v = self.off.entry(s.clone()).or_default();
+            v.retain(|x| *x != i);
+            if !shown.contains(&s) {
+                v.push(i);
+            }
+        }
+        if shown.is_empty() {
+            // Nowhere at all: then nothing needs to be measured for it either.
+            self.show_everywhere(i, false);
+        } else if !self.order.contains(&i) {
+            self.order.push(i);
+        }
+        self.off.retain(|_, v| !v.is_empty());
+    }
+    pub fn show_everywhere(&mut self, i: Island, on: bool) {
+        self.off.values_mut().for_each(|v| v.retain(|x| *x != i));
+        self.off.retain(|_, v| !v.is_empty());
+        if !on {
+            self.order.retain(|x| *x != i);
+        } else if !self.order.contains(&i) {
+            self.order.push(i);
         }
     }
 }
@@ -360,9 +399,12 @@ impl Default for Bar {
             align: Align::Center,
             start_button: StartButton::Orb,
             start_menu: StartMenu::Classic,
+            start_sides: true,
+            programs_aside: false,
             order: vec![Start, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            off: BTreeMap::new(),
             all_screens: true,
-            apps_on: AppsOn::Everywhere,
+            apps_on: AppsOn::Own,
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
@@ -500,6 +542,22 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_screen_has_its_own_islands() {
+        let all = ["a".to_string(), "b".to_string()];
+        let mut b = Bar::default();
+        b.show(Island::Cpu, "b", false, &all);
+        assert!(b.shows(Island::Cpu, "a") && !b.shows(Island::Cpu, "b") && b.shows(Island::Cpu, "a new one"));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&Config { bar: b.clone(), ..Default::default() }).unwrap()).bar, b);
+        b.show(Island::Cpu, "a", false, &all);
+        assert!(!b.order.contains(&Island::Cpu) && b.off.is_empty());
+        b.show(Island::Cpu, "b", true, &all);
+        assert!(!b.shows(Island::Cpu, "a") && b.shows(Island::Cpu, "b"));
+        b.show_everywhere(Island::Cpu, true);
+        assert!(all.iter().all(|s| b.shows(Island::Cpu, s)));
+        b.off.insert("a".into(), vec![Island::Pill]);
+        assert!(b.shows(Island::Pill, "a"), "every bar needs its pill");
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

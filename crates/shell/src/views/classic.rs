@@ -1,5 +1,6 @@
 //! Start the way Windows 7 had it, after the menu of Open-Shell: programs on the left with the search below them, places on
 //! the right, and a button that turns the computer off.
+use super::side;
 use super::start::{pinned, searching, ROWS};
 use crate::state::*;
 use crate::ui::*;
@@ -58,6 +59,12 @@ pub fn draw(ui: &mut Ui) {
 fn turn(ui: &mut Ui, mut r: Rect, all: bool) {
     let c = ui.c;
     let (label, glyph) = if all { (tr("Back"), g::LEFT) } else { (tr("All programs"), g::RIGHT) };
+    if !all && ui.st.cfg.bar.programs_aside {
+        side::opener(ui, &mut r, side::PROGRAMS, label, 10.0);
+        ui.spot(r, label, 10.0, Act::Side(side::PROGRAMS.into())).side = Some(side::PROGRAMS.into());
+        ui.text(label, r.inset(10.0, 0.0), 13.0, 600, c.text);
+        return;
+    }
     ui.spot(r, label, 10.0, Act::AllPrograms(!all));
     r.cut_left(10.0);
     ui.p.icon(glyph, r.cut_left(18.0), 11.0, c.dim);
@@ -251,8 +258,17 @@ fn places(ui: &mut Ui, mut a: Rect) {
             if a.h < PLACE {
                 return;
             }
-            let r = a.cut_top(PLACE);
-            ui.spot(r.inset(0.0, 1.0), label, 10.0, act);
+            let mut r = a.cut_top(PLACE).inset(0.0, 1.0);
+            let key = match &act {
+                Act::Url(u) if u == "control.exe" => Some("shell:ControlPanelFolder"),
+                Act::Url(u) if u.starts_with("shell:") => Some(u.as_str()),
+                _ => None,
+            };
+            let key = key.filter(|_| st.cfg.bar.start_sides).map(str::to_string);
+            if let Some(k) = &key {
+                side::opener(ui, &mut r, k, label, 10.0);
+            }
+            ui.spot(r, label, 10.0, act).side = key;
             ui.text(label, r.inset(12.0, 0.0), 13.0, 400, c.text);
         }
     }

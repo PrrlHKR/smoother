@@ -225,7 +225,7 @@ pub fn remove(id: &str, item: &Opens, own: bool) -> Result<()> {
 }
 
 /// Files that are not here right now: on another computer, or on a drive that may have to wake up.
-fn far(path: &str) -> bool {
+pub(crate) fn far(path: &str) -> bool {
     path.starts_with("\\\\") || path.get(..3).is_some_and(|root| root.ends_with(":\\") && unsafe { GetDriveTypeW(&HSTRING::from(root)) } == NETWORK)
 }
 fn document(path: &str) -> Option<Item> {

@@ -42,6 +42,8 @@ pub enum What {
     /// One of them, taken from there by the pointer.
     Carried(isize),
     Menu(Menu),
+    /// A folder that opened to the side of Start, or of another one: how deep, and its key.
+    Side(u8, String),
     Tip(String),
     Settings(Page),
     Welcome(u8),
@@ -59,6 +61,8 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    /// How Start looks, on the button itself.
+    Start,
     App(String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
@@ -191,7 +195,12 @@ pub enum Act {
     JumpRemove(String, Rc<smooth_core::jump::Item>, bool),
     /// Open or close a folder of the programs.
     Fold(String),
+    /// Open or close a folder to the side.
+    Side(String),
     RunDialog,
+    WindowsStart,
+    /// Choose the screen whose islands the settings show.
+    BarScreen(String),
     Tab(Tab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
@@ -432,6 +441,9 @@ pub struct State {
     /// The jump lists of the apps in the classic Start, and the app whose list is shown.
     pub jumps: HashMap<String, Vec<smooth_core::jump::Group>>,
     pub jump: Option<String>,
+    /// What is in the folders that were opened to the side, and which of them are open.
+    pub folders: HashMap<String, Vec<os::folders::Entry>>,
+    pub sides: Vec<String>,
     pub unfolded: HashSet<String>,
     pub timer: Option<Timer>,
 
@@ -453,6 +465,10 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    /// The screens with a bar, and what Windows calls them.
+    pub bars: Vec<(isize, String)>,
+    /// The one whose islands the settings show; the first until another is chosen.
+    pub bar_screen: Option<String>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -522,6 +538,8 @@ impl State {
             all_programs: false,
             jumps: HashMap::new(),
             jump: None,
+            folders: HashMap::new(),
+            sides: vec![],
             unfolded: HashSet::new(),
             timer: None,
             tab: Tab::Stash,
@@ -538,6 +556,8 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            bars: vec![],
+            bar_screen: None,
             claude_ready: false,
             autostart: false,
         }
@@ -594,6 +614,9 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    pub fn screen_name(&self, monitor: isize) -> &str {
+        self.bars.iter().find(|s| s.0 == monitor).map_or("", |s| s.1.as_str())
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
@@ -702,6 +725,7 @@ mod tests {
         st.tasks = vec![task("pin", &[], true), task("a", &[10, 11], false), task("b", &[12], false)];
         let shown = |st: &State, m| st.tasks_on(m).iter().map(|t| format!("{}{}", t.id, t.windows.len())).collect::<Vec<_>>().join(" ");
         let windows = |st: &State, id, m| st.windows_on(id, m).iter().map(|w| w.hwnd).collect::<Vec<_>>();
+        st.cfg.bar.apps_on = AppsOn::Everywhere;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "pin0 a2 b1".into()));
         st.cfg.bar.apps_on = AppsOn::MainAndOwn;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "a1".into()));

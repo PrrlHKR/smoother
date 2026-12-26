@@ -248,6 +248,10 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Start button"), "", picks!(cfg.bar.start_button, bar.start_button; tr("Glass orb") => StartButton::Orb, smooth_core::APP => StartButton::Mark));
             l.pick(tr("Start menu"), "", picks!(cfg.bar.start_menu, bar.start_menu; tr("Classic") => StartMenu::Classic, tr("Tiles") => StartMenu::Tiles));
+            if cfg.bar.start_menu == StartMenu::Classic {
+                l.toggle(tr("Folders open to the side"), tr("Point at Documents, This PC or the Control Panel to look into them"), cfg.bar.start_sides, |c| c.bar.start_sides ^= true);
+                l.toggle(tr("All programs opens to the side"), "", cfg.bar.programs_aside, |c| c.bar.programs_aside ^= true);
+            }
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -270,9 +274,29 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            let all: Vec<String> = st.bars.iter().map(|s| s.1.clone()).collect();
+            let screen = st.bar_screen.clone().filter(|s| all.contains(s)).or_else(|| all.first().cloned()).unwrap_or_default();
+            if all.len() > 1 {
+                let label = |i: usize, s: &str| {
+                    let n: String = s.chars().skip_while(|c| !c.is_ascii_digit()).collect();
+                    if i == 0 {
+                        format!("{} ({n})", tr("Main"))
+                    } else {
+                        n
+                    }
+                };
+                let items: Vec<_> = all.iter().enumerate().map(|(i, s)| (label(i, s), *s == screen, Act::BarScreen(s.clone()))).collect();
+                l.choose(tr("Screen"), tr("Each has its own islands"), &items);
+            }
+            for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
+                if i == Island::Tray && (all.len() < 2 || !cfg.bar.order.contains(&i)) {
+                    // It comes with the first icon that is chosen for it.
+                    continue;
+                }
+                let on = cfg.bar.shows(i, &screen);
+                let (screen, all) = (screen.clone(), all.clone());
+                let f = move |c: &mut Config| if all.is_empty() { c.bar.show_everywhere(i, !on) } else { c.bar.show(i, &screen, !on, &all) };
+                l.switch(island_name(i), "", on, Act::Set(Rc::new(f)));
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -432,7 +456,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
             let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
+            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.show_everywhere(Island::Ai, !on))));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }

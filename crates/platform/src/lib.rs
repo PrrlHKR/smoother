@@ -7,6 +7,7 @@ pub mod apps;
 pub mod audio;
 pub mod clipboard;
 pub mod files;
+pub mod folders;
 pub mod image;
 pub mod jump;
 pub mod keys;

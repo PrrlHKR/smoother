@@ -122,6 +122,8 @@ pub struct Spot {
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
+    /// The key of the folder it opens to the side when pointed at.
+    pub side: Option<String>,
 }
 
 /// A picture that keeps its identity between redraws, so it can glide to its new place.
@@ -240,6 +242,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             drag: None,
             take: None,
             pic: None,
+            side: None,
         });
         self.out.spots.last_mut().unwrap()
     }

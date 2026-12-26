@@ -50,6 +50,17 @@ fn command(bar: HWND, id: usize) -> bool {
 pub fn toggle_desktop() -> bool {
     explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
 }
+/// Open the Start menu of Windows, also while its taskbar is hidden.
+pub fn windows_start() -> bool {
+    let Some(bar) = explorer_bars().first().copied() else { return false };
+    let mut explorer = 0;
+    unsafe {
+        GetWindowThreadProcessId(bar, Some(&mut explorer));
+        // It may take the keyboard, or typing would not search.
+        let _ = AllowSetForegroundWindow(explorer);
+        PostMessageW(Some(bar), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)).is_ok()
+    }
+}
 /// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {
     let Some(bar) = explorer_bars().first().copied() else { return false };

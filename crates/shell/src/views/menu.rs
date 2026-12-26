@@ -3,6 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::{Align, Config, StartButton, StartMenu};
 use smooth_core::i18n::tr;
 use smooth_core::jump::{Kind, Opens};
 use smooth_core::rect;
@@ -132,6 +133,37 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             };
             let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            v
+        }
+        Menu::Start => {
+            let bar = &st.cfg.bar;
+            let head = |label| i(QUESTION, label, Act::None);
+            let pick = |on: bool, label: &str, f: fn(&mut Config)| i(if on { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(f)));
+            let mut v = vec![
+                head(tr("Start menu")),
+                pick(bar.start_menu == StartMenu::Classic, tr("Classic"), |c| c.bar.start_menu = StartMenu::Classic),
+                pick(bar.start_menu == StartMenu::Tiles, tr("Tiles"), |c| c.bar.start_menu = StartMenu::Tiles),
+            ];
+            if bar.start_menu == StartMenu::Classic {
+                v.push(pick(bar.start_sides, tr("Folders open to the side"), |c| c.bar.start_sides ^= true));
+                v.push(pick(bar.programs_aside, tr("All programs opens to the side"), |c| c.bar.programs_aside ^= true));
+            }
+            v.extend([
+                None,
+                head(tr("Start button")),
+                pick(bar.start_button == StartButton::Orb, tr("Glass orb"), |c| c.bar.start_button = StartButton::Orb),
+                pick(bar.start_button == StartButton::Mark, smooth_core::APP, |c| c.bar.start_button = StartButton::Mark),
+                None,
+                head(tr("Alignment")),
+                pick(bar.align == Align::Left, tr("On the left"), |c| c.bar.align = Align::Left),
+                pick(bar.align == Align::Center, tr("Centered"), |c| c.bar.align = Align::Center),
+                pick(bar.align == Align::Right, tr("On the right"), |c| c.bar.align = Align::Right),
+                pick(bar.align == Align::Spread, tr("Spread out"), |c| c.bar.align = Align::Spread),
+                None,
+                i(g::SETTINGS, tr("All settings"), Act::Open(What::Settings(Page::Bar))),
+                i(g::APPS, tr("Windows Start menu"), Act::WindowsStart),
+                i(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
+            ]);
             v
         }
         Menu::Power => vec![

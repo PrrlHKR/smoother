@@ -48,6 +48,10 @@ impl Folder {
         self.folders.sort_by_cached_key(|f| f.name.to_lowercase());
         self.folders.iter_mut().for_each(Folder::sort);
     }
+    /// The folder known by a key, as in [`Row::key`]; empty for the outermost.
+    pub fn at(&self, key: &str) -> Option<&Folder> {
+        key.split('\\').filter(|p| !p.is_empty()).try_fold(self, |f, p| f.folders.iter().find(|x| same(&x.name, p)))
+    }
     /// The lines to show when these folders are open: programs first, then folders, as Windows 7 had them.
     pub fn rows(&self, open: &HashSet<String>) -> Vec<Row<'_>> {
         let mut out = vec![];
@@ -73,6 +77,13 @@ fn same(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_key_leads_to_its_folder() {
+        let t = tree();
+        assert_eq!(t.at(""), Some(&t));
+        assert_eq!(t.at("\\tools\\deep").map(|f| f.items[0].0.as_str()), Some("Probe"));
+        assert_eq!(t.at("\\tools\\none"), None);
+    }
     fn tree() -> Folder {
         let v = [("Tools\\Paint", "1"), ("notepad", "2"), ("TOOLS\\Deep\\Probe", "3"), ("Zed", "4"), ("Tools\\paint", "5"), ("Extras\\Map", "6"), ("", "7")];
         Folder::build(v.map(|(a, b)| (a.to_string(), b.to_string())))

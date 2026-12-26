@@ -32,9 +32,17 @@ impl App {
             self.say(tr("Show desktop"), tr("That did not work"));
         }
     }
+    pub fn windows_start(&mut self) {
+        self.close_menu();
+        self.close(false);
+        if !taskbar::windows_start() {
+            self.say(tr("Windows Start menu"), tr("That did not work"));
+        }
+    }
     pub fn act(&mut self, a: Act, at: At) {
-        // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        // A menu is gone once something was chosen from it, except from the settings of Start.
+        let stays = matches!(a, Act::Set(_)) && self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Start));
+        if at.slot == Slot::Menu && !stays {
             self.close_menu();
         }
         match a {
@@ -199,6 +207,12 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::BarScreen(s) => {
+                self.st.bar_screen = Some(s);
+                self.dirty |= topic::VIEW;
+            }
+            Act::WindowsStart => self.windows_start(),
+            Act::Side(key) => self.side(key, at),
             Act::RunDialog => {
                 self.expect();
                 self.close(false);

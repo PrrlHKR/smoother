@@ -472,7 +472,7 @@ fn start(f: &mut Flow, st: &State) {
                 ui.out.sprites.push(Sprite { key: key.into(), r: q, draw: Drawn::Orb(lit), magnify: false });
             }
             let s = ui.spot(r, tr("Start"), r.h / 2.0, Act::Toggle(What::Start));
-            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.alt = Act::Open(What::Menu(Menu::Start));
             s.pic = Some(ORB.into());
             // Its light says enough.
             s.glow = None;
@@ -481,7 +481,7 @@ fn start(f: &mut Flow, st: &State) {
         // It rises with its island, so it does not grow like the apps, whose lens is elsewhere.
         ui.out.sprites.push(Sprite { key: START.into(), r: r.center(icon, icon), draw: Drawn::Mark, magnify: false });
         let s = ui.spot(r, tr("Start"), r.h / 2.0, Act::Toggle(What::Start));
-        s.alt = Act::Open(What::Menu(Menu::Power));
+        s.alt = Act::Open(What::Menu(Menu::Start));
         s.pic = Some(START.into());
     });
 }
