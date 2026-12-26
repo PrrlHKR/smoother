@@ -134,6 +134,7 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    Magnification,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -475,6 +476,8 @@ pub struct State {
     pub sets: HashMap<isize, smooth_core::config::Bar>,
     /// The islands are being moved: they have handles, and do nothing else.
     pub arranging: bool,
+    /// How far the settings were scrolled when the screens had to be set up anew.
+    pub resume: std::cell::Cell<Option<f32>>,
     /// The one whose islands the settings show; the first until another is chosen.
     pub bar_screen: Option<String>,
     pub claude_ready: bool,
@@ -567,6 +570,7 @@ impl State {
             bars: vec![],
             sets: HashMap::new(),
             arranging: false,
+            resume: Default::default(),
             bar_screen: None,
             claude_ready: false,
             autostart: false,

@@ -79,6 +79,47 @@ pub struct Lifted {
     pub out: bool,
 }
 
+/// Where something can snap to while it is being dragged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guides {
+    pub marks: Vec<Rect>,
+    /// Where it would go now.
+    pub on: Option<Rect>,
+    /// Marks for sizes instead of outlines of places.
+    pub ticks: bool,
+    /// What the marks were worked out for.
+    pub order: Vec<Island>,
+}
+
+/// The point of an island that stays while it grows.
+fn rests(e: Edge) -> (f32, f32) {
+    match e {
+        Edge::Bottom => (0.5, 1.0),
+        Edge::Top => (0.5, 0.0),
+        Edge::Left => (0.0, 0.5),
+        Edge::Right => (1.0, 0.5),
+    }
+}
+/// From how far a place pulls at an island.
+const PULL: f32 = 240.0;
+/// An island held at `r` is drawn towards its place `to`: how far it goes along, and how far its sides reach out,
+/// the ones that are nearer more than the others.
+fn tug(r: Rect, to: Rect) -> ((f32, f32), [f32; 5]) {
+    let (dx, dy) = (to.cx() - r.cx(), to.cy() - r.cy());
+    let t = (1.0 - dx.hypot(dy) / PULL).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let by = (dx * 0.35 * t, dy * 0.35 * t);
+    let at = r.offset(by.0, by.1);
+    // `d`: how far this side has to go; `way`: towards the place, seen from this side.
+    let side = |own: f32, there: f32, now: f32, way: f32| own + (there - own) * t * (0.5 + 0.2 * (way / 40.0).clamp(-1.0, 1.0)) - now;
+    let left = side(r.x, to.x, at.x, -dx);
+    let right = side(r.right(), to.right(), at.right(), dx);
+    let top = side(r.y, to.y, at.y, -dy);
+    let bottom = side(r.bottom(), to.bottom(), at.bottom(), dy);
+    // Rounder on the way, and as it was once it is there.
+    (by, [-left, right, -top, bottom, 56.0 * t * (1.0 - t)])
+}
+
 /// How much of the bar a screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -181,6 +222,9 @@ pub struct Overlay {
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
+    /// What the glass around the apps was last set up for.
+    spread: String,
+    guides: Option<(Guides, Vec<Frame>, Vec<Frame>)>,
     leaving: Vec<(Surface, Option<Carrier>)>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
@@ -250,6 +294,8 @@ impl Overlay {
             tip: None,
             cargo: None,
             target: None,
+            spread: String::new(),
+            guides: None,
             leaving: vec![],
             fading_drags: vec![],
             shot_flight: None,
@@ -301,6 +347,122 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        self.spread.clear();
+        Ok(())
+    }
+
+    /// The apps have a different look.
+    pub fn redo_apps(&mut self, st: &State, motion: Motion) -> Result<()> {
+        self.spread.clear();
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        match self.bar.iter_mut().find(|b| b.0 == Island::Apps) {
+            Some((_, s)) => s.redo(&cx, &self.style),
+            None => Ok(()),
+        }
+    }
+    /// Islands have gone to other edges: they grow from there now, and glide there.
+    pub fn turn(&mut self, st: &State, motion: Motion) -> Result<()> {
+        self.spread.clear();
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        for (i, s) in &mut self.bar {
+            let at = rests(st.bar_on(self.m.id).edge_of(*i));
+            if s.glass.anchor() != at {
+                s.glass.set_anchor(at.0, at.1)?;
+                s.redo(&cx, &self.style)?;
+            }
+        }
+        Ok(())
+    }
+    /// Let the glass around the apps grow with them, and what is next to it make room.
+    fn spread(&mut self, st: &State, motion: Motion) -> Result<()> {
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let Some((_, s)) = self.bar.iter().find(|b| b.0 == Island::Apps) else { return Ok(()) };
+        let bar = st.bar_on(self.m.id);
+        let edge = bar.edge_of(Island::Apps);
+        let span = |r: Rect| if edge.upright() { (r.y, r.bottom()) } else { (r.x, r.right()) };
+        let long = if edge.upright() { self.ctx.h } else { self.ctx.w };
+        let mut near: Vec<(Island, (f32, f32))> = self.bar.iter().filter(|b| b.0 != Island::Apps && bar.edge_of(b.0) == edge).map(|b| (b.0, span(b.1.rect))).collect();
+        near.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0));
+        let own = span(s.rect);
+        // Those standing close to one another go together, as far as the edge of the screen lets them.
+        let (mut from, mut to, mut low, mut high) = (own.0, own.1, vec![], vec![]);
+        for (i, r) in near.iter().rev().filter(|n| n.1 .1 <= own.0 + 1.0) {
+            if from - r.1 > layout::GAP * 2.0 {
+                break;
+            }
+            low.push(*i);
+            from = r.0;
+        }
+        for (i, r) in near.iter().filter(|n| n.1 .0 >= own.1 - 1.0) {
+            if r.0 - to > layout::GAP * 2.0 {
+                break;
+            }
+            high.push(*i);
+            to = r.1;
+        }
+        let key = format!("{:?} {:?} {:?} {low:?} {high:?} {from} {to} {}", s.ends(&cx), s.rect, edge, self.bar.len());
+        if key == self.spread {
+            return Ok(());
+        }
+        s.spread(&cx)?;
+        let room = [(from - 2.0).max(0.0), (long - to - 2.0).max(0.0)].map(|r| r * self.scale);
+        for (i, c) in &self.carriers {
+            let side = if low.contains(i) { Some(false) } else { high.contains(i).then_some(true) };
+            self.lens.push(&c.visual.cast()?, side, room[(side == Some(true)) as usize], edge.upright())?;
+        }
+        self.spread = key;
+        Ok(())
+    }
+    pub fn guides(&self) -> Option<&Guides> {
+        self.guides.as_ref().map(|g| &g.0)
+    }
+    /// Show where a dragged island or its size can snap to.
+    pub fn guide(&mut self, st: &State, motion: Motion, to: Option<Guides>) -> Result<()> {
+        let k = self.scale;
+        let kids = |ticks: bool| if ticks { self.panels.Children() } else { self.bars.Children() };
+        let same = matches!((&self.guides, &to), (Some((a, ..)), Some(b)) if a.marks == b.marks && a.ticks == b.ticks);
+        if !same {
+            if let Some((g, marks, on)) = self.guides.take() {
+                marks.iter().try_for_each(|f| kids(g.ticks)?.Remove(&f.visual))?;
+                on.iter().try_for_each(|f| self.panels.Children()?.Remove(&f.visual))?;
+            }
+        }
+        let Some(to) = to else { return Ok(()) };
+        let round = |r: Rect| r.w.min(r.h) / 2.0;
+        if !same {
+            let mut marks = vec![];
+            for r in &to.marks {
+                let r = px(*r, k);
+                let (line, col) = if to.ticks { (0.0, st.pal.text.alpha(0.5)) } else { ((1.5 * k).round(), st.pal.accent.alpha(0.4)) };
+                // Only as large as it has to be: there are many of them.
+                let f = Frame::new(&self.gfx, (r.w, r.h), line, col)?;
+                f.visual.SetOffset(windows_numerics::Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+                kids(to.ticks)?.InsertAtBottom(&f.visual)?;
+                f.go(rect(0.0, 0.0, r.w, r.h), round(r), None, motion.popover())?;
+                marks.push(f);
+            }
+            let size = (self.m.w as f32, self.m.h as f32);
+            let accent = st.pal.accent;
+            let on = if to.ticks { vec![(0.0, accent)] } else { vec![((2.0 * k).round(), accent), (0.0, accent.alpha(0.25))] };
+            let on = on.into_iter().map(|(line, col)| Frame::new(&self.gfx, size, line, col)).collect::<Result<Vec<_>>>()?;
+            for f in &on {
+                // Above the marks and below what is open.
+                match marks.last().filter(|_| to.ticks) {
+                    Some(m) => self.panels.Children()?.InsertAbove(&f.visual, &m.visual)?,
+                    None => self.panels.Children()?.InsertAtBottom(&f.visual)?,
+                }
+            }
+            self.guides = Some((to.clone(), marks, on));
+        }
+        if let Some((g, _, on)) = &mut self.guides {
+            for f in on.iter() {
+                match to.on {
+                    Some(r) => f.go(px(r, k), round(px(r, k)), motion.follow(), motion.popover())?,
+                    None => f.hide(motion.popover())?,
+                }
+            }
+            *g = to;
+        }
         Ok(())
     }
 
@@ -401,6 +563,7 @@ impl Overlay {
                 }
             }
         }
+        let mut pulled = None;
         if let Some(h) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == h.island) {
                 let upright = st.bar_on(self.m.id).edge_of(h.island).upright();
@@ -410,14 +573,14 @@ impl Overlay {
                 if h.out || upright {
                     p.1.y = h.y - p.1.h / 2.0;
                 }
+                if let Some(to) = self.guides().and_then(|g| g.on).filter(|_| !motion.reduced) {
+                    let (by, sides) = tug(p.1, to);
+                    p.1 = p.1.offset(by.0, by.1);
+                    pulled = Some((h.island, sides.map(|v| v * self.scale)));
+                }
             }
         }
-        let anchor = |e: Edge| match e {
-            Edge::Bottom => (0.5, 1.0),
-            Edge::Top => (0.5, 0.0),
-            Edge::Left => (0.0, 0.5),
-            Edge::Right => (1.0, 0.5),
-        };
+        let anchor = rests;
         let ctx = self.ctx;
         let from = |p: &Option<Panel>| anchor(p.as_ref().map_or(st.bar_on(ctx.monitor).edge, |p| layout::side(st, ctx, p.from)));
         let edges = (from(&panel), from(&tip));
@@ -444,6 +607,8 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    // Let go, it wobbles back into shape.
+                    s.glass.bulge(pulled.filter(|p| p.0 == *i).map_or([0.0; 5], |p| p.1), motion.bounce())?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -554,6 +719,7 @@ impl Overlay {
         if self.cargo.is_none() {
             self.pictures(motion);
         }
+        self.spread(st, motion)?;
         self.mask(st);
         Ok(())
     }
@@ -1108,6 +1274,20 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_place_pulls_at_an_island() {
+        let (r, to) = (rect(500.0, 500.0, 120.0, 40.0), |x: f32| rect(500.0 + x, 500.0, 120.0, 40.0));
+        assert_eq!(tug(r, to(400.0)), ((0.0, 0.0), [0.0; 5].map(|v: f32| -v).map(f32::abs)), "too far away");
+        let (by, [left, right, ..]) = tug(r, to(100.0));
+        assert!(by.0 > 0.0 && by.0 < 100.0 && by.1 == 0.0);
+        assert!(right > 0.0 && left > 0.0, "it is longer than before: {left} {right}");
+        assert!(by.0 + right > by.0 - left, "and reaches towards the place");
+        let (_, sides) = tug(r, r);
+        assert!(sides.iter().all(|s| s.abs() < 0.01), "at rest once it is there: {sides:?}");
+        // From a row into a column it becomes narrower and taller.
+        let (_, [l, r2, t, b, _]) = tug(r, rect(532.0, 460.0, 56.0, 120.0));
+        assert!(l < 0.0 && r2 < 0.0 && t > 0.0 && b > 0.0);
+    }
     #[test]
     fn refreshes_do_not_starve_pending_window_previews() {
         let t0 = Instant::now();

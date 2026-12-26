@@ -1,7 +1,7 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Lifted, Panel, Side, Slot};
+use crate::overlay::{Cargo, Guides, Lifted, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::{Ctx, Role};
@@ -154,7 +154,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x, y);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && (self.shown.panel.is_none() || self.st.arranging) => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && (self.st.arranging || self.shown.panel.is_none() && !self.st.cfg.bar.locked) => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -197,6 +197,7 @@ impl App {
                 if to != self.st.cfg.step(i) {
                     self.set(|c| c.resize(i, to));
                 }
+                self.guide_size(n, i, step, from);
             }
             Grab::App(..) => self.drag_app(n, x, y),
             Grab::Island(i) => {
@@ -280,6 +281,8 @@ impl App {
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
                 self.screens[n].magnify(&self.st, at, self.motion);
+            } else if let (true, Some(at)) = (over_apps, at) {
+                self.screens[n].lens_to(&self.st, at);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -632,6 +635,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Size(..) => self.unguide(),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(i) => self.drop_island(n, i),
             Grab::Window => self.drop_window(),
@@ -653,13 +657,14 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::Size(..) => {}
+            Grab::Size(..) => self.unguide(),
             Grab::App(id, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
                 }
             }
             Grab::Island(..) => {
+                self.unguide();
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
@@ -706,10 +711,27 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Magnification => {
+                let v = Bar::MAGNIFICATION_MIN + (Bar::MAGNIFICATION_MAX - Bar::MAGNIFICATION_MIN) * v;
+                self.set(|c| c.bar.magnification = (v * 20.0).round() / 20.0);
+                if matches!(self.grab, Grab::Slide(..)) {
+                    // Show it on the apps in the middle.
+                    for s in &self.screens {
+                        if let Some(r) = s.surface(Slot::Bar(Island::Apps)).map(|s| s.rect) {
+                            s.magnify(&self.st, Some((r.cx(), r.cy())), self.motion);
+                        }
+                    }
+                }
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        if *s == Slide::Magnification {
+            for s in &self.screens {
+                s.magnify(&self.st, None, self.motion);
+            }
+        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
@@ -731,6 +753,10 @@ impl App {
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, if upright { p.r.cy() + s.rect.y } else { p.r.cx() + s.rect.x }))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        // It stays on its side of the line.
+        let pinned = |k: usize| self.st.pins().contains(&centres[k].0);
+        let same = |k: &usize| !self.st.cfg.bar.divider || pinned(*k) == pinned(from);
+        let to = if to < from { (to..=from).find(same) } else { (from..=to).rev().find(same) }.unwrap_or(from);
         if to != from {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
@@ -751,20 +777,17 @@ impl App {
         let (ctx, edge) = (self.screens[n].ctx, self.st.bar_on(self.screens[n].m.id).edge_of(i));
         let out = away(ctx, edge, x, y) > PULLED;
         self.arrange_later();
-        self.shown.held = Some(Lifted { island: i, x, y, out });
+        let l = Lifted { island: i, x, y, out };
+        self.shown.held = Some(l);
         self.dirty |= topic::VIEW;
         if !out {
             self.sort_island(n, i, if edge.upright() { y } else { x }, edge);
         }
+        self.guide_island(n, i, l);
     }
-    /// Let go of an island: pulled off its edge, or in a bar with several groups, it gets a place of its own.
-    fn drop_island(&mut self, n: usize, i: Island) {
-        self.dirty |= topic::VIEW;
-        let Some(l) = self.shown.held.take() else { return };
+    /// Where an island would go if it was let go now: the edge, the part of it, and the place along it.
+    fn landing(&self, n: usize, i: Island, l: Lifted) -> (Edge, Align, f32) {
         let bar = self.st.bar_on(self.screens[n].m.id);
-        if !l.out && !bar.split() {
-            return;
-        }
         let ctx = self.screens[n].ctx;
         let edge = match bar.edge_of(i) {
             e if !l.out => e,
@@ -786,6 +809,82 @@ impl App {
             _ if at > long * 2.0 / 3.0 => Align::Right,
             _ => Align::Center,
         };
+        (edge, along, at)
+    }
+    /// Where an island would stand after a change to the bar.
+    fn place_after(&mut self, n: usize, i: Island, f: impl FnOnce(&mut Bar)) -> Option<Rect> {
+        let (was, mut ctx) = (self.st.cfg.bar.clone(), self.screens[n].ctx);
+        let screen = self.st.screen_name(self.screens[n].m.id).to_string();
+        self.st.cfg.bar.change(&screen, f);
+        self.st.sort_sets();
+        let r = crate::layout::islands(&self.st, &self.gfx.shared, &mut ctx, None).into_iter().find(|p| p.0 == i).map(|p| p.1);
+        self.st.cfg.bar = was;
+        self.st.sort_sets();
+        r
+    }
+    fn guide(&mut self, n: usize, g: Guides) {
+        let _ = self.screens[n].guide(&self.st, self.motion, Some(g));
+    }
+    fn unguide(&mut self) {
+        for s in &mut self.screens {
+            let _ = s.guide(&self.st, self.motion, None);
+        }
+    }
+    /// Outline the places for a dragged island, and the one it would go to.
+    fn guide_island(&mut self, n: usize, i: Island, l: Lifted) {
+        let monitor = self.screens[n].m.id;
+        let order = self.st.bar_on(monitor).order.clone();
+        let known = self.screens[n].guides().filter(|g| !g.ticks && g.order == order).map(|g| g.marks.clone());
+        let marks = known.unwrap_or_else(|| {
+            let all = Edge::ALL.iter().flat_map(|e| [Align::Left, Align::Center, Align::Right].map(|a| Spot::new(*e, a)));
+            all.filter_map(|s| {
+                self.place_after(n, i, |b| {
+                    b.spots.insert(i, s);
+                })
+            })
+            .collect()
+        });
+        let on = if l.out || self.st.bar_on(monitor).split() {
+            let (edge, along, at) = self.landing(n, i, l);
+            let sorted = self.sorted(n, i, at, edge);
+            self.place_after(n, i, |b| {
+                b.spots.insert(i, Spot::new(edge, along));
+                b.order = sorted;
+            })
+        } else {
+            self.place_after(n, i, |_| {})
+        };
+        self.guide(n, Guides { marks, on, ticks: false, order });
+    }
+    /// Mark where the handle for the size of an island snaps to.
+    fn guide_size(&mut self, n: usize, i: Island, step: usize, from: f32) {
+        let Some(r) = self.place_after(n, i, |_| {}) else { return };
+        let bar = self.st.bar_on(self.screens[n].m.id);
+        let (edge, back) = (bar.edge_of(i), crate::views::arrange::grows_back(bar, i));
+        let mark = |k: usize| {
+            let by = (k as f32 - step as f32) * SIZE_STEP;
+            let at = from + if back { -by } else { by };
+            match edge {
+                Edge::Bottom => rect(at - 2.0, r.y - 20.0, 4.0, 14.0),
+                Edge::Top => rect(at - 2.0, r.bottom() + 6.0, 4.0, 14.0),
+                Edge::Left => rect(r.right() + 6.0, at - 2.0, 14.0, 4.0),
+                Edge::Right => rect(r.x - 20.0, at - 2.0, 14.0, 4.0),
+            }
+        };
+        let marks = (0..Config::steps(i)).map(mark).collect();
+        let on = Some(mark(self.st.cfg.step(i)));
+        self.guide(n, Guides { marks, on, ticks: true, order: vec![] });
+    }
+    /// Let go of an island: pulled off its edge, or in a bar with several groups, it gets a place of its own.
+    fn drop_island(&mut self, n: usize, i: Island) {
+        self.dirty |= topic::VIEW;
+        self.unguide();
+        let Some(l) = self.shown.held.take() else { return };
+        let bar = self.st.bar_on(self.screens[n].m.id);
+        if !l.out && !bar.split() {
+            return;
+        }
+        let (edge, along, at) = self.landing(n, i, l);
         self.sort_island(n, i, at, edge);
         self.set_bar(self.screens[n].m.id, |b| {
             b.spots.insert(i, Spot::new(edge, along));
@@ -796,19 +895,24 @@ impl App {
         });
     }
     fn sort_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
+        let monitor = self.screens[n].m.id;
+        let order = self.sorted(n, i, x, edge);
+        if order != self.st.bar_on(monitor).order {
+            self.set_bar(monitor, |b| b.order = order);
+        }
+    }
+    /// The order of the islands with one of them at a place along an edge.
+    fn sorted(&self, n: usize, i: Island, x: f32, edge: Edge) -> Vec<Island> {
         // The first island to the right of the pointer, or below it, comes after it.
         let monitor = self.screens[n].m.id;
         let bar = self.st.bar_on(monitor);
         let middle = |r: Rect| if edge.upright() { r.cy() } else { r.cx() };
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
-        let was = self.st.bar_on(monitor).order.clone();
-        let mut order = was.clone();
+        let mut order = bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
         order.insert(at, i);
-        if order != was {
-            self.set_bar(monitor, |b| b.order = order);
-        }
+        order
     }
 
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {

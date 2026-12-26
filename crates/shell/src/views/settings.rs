@@ -267,6 +267,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.picture(bar, &screen);
             l.button(tr("Move islands"), tr("Drag them, take them away or add them"), tr("Move"), Act::Open(What::Arrange));
+            l.toggle(tr("Lock islands"), tr("Then they only move through Move islands"), cfg.bar.locked, |c| c.bar.locked ^= true);
             let now = bar.layout();
             let set = |f: fn(&mut Bar)| super::arrange::change(&screen, f);
             let to = |l: Layout| super::arrange::change(&screen, move |b| b.arrange(l));
@@ -338,6 +339,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Apps"));
             l.pick(tr("Style"), "", picks!(cfg.bar.dock, bar.dock; tr("Island") => Dock::Island, tr("Glass shelf") => Dock::Shelf, tr("Modern dock") => Dock::Modern));
+            l.toggle(tr("Divider"), tr("A line between pinned apps and the others that are open"), cfg.bar.divider, |c| c.bar.divider ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -348,6 +350,16 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+            if cfg.bar.magnify {
+                if let Some(q) = l.row(tr("Magnification"), "", 250.0) {
+                    let v = cfg.bar.magnification;
+                    let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                    let range = Bar::MAGNIFICATION_MAX - Bar::MAGNIFICATION_MIN;
+                    l.ui.slider(slider, (v - Bar::MAGNIFICATION_MIN) / range, None, tr("Magnification"), Slide::Magnification);
+                    let color = l.ui.c.text;
+                    l.ui.right(&smooth_core::i18n::percent((v * 100.0).round() as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+                }
+            }
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();

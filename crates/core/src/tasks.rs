@@ -54,6 +54,15 @@ pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
 }
 
+/// Pins before the rest, and otherwise everything as it was.
+pub fn part(order: &mut [String], pins: &[String]) {
+    order.sort_by_key(|id| !pins.contains(id));
+}
+/// Where the line between pinned and other apps goes: before this one. `None` when there is only one kind.
+pub fn divide(tasks: &[Task]) -> Option<usize> {
+    tasks.iter().position(|t| !t.pinned).filter(|n| *n > 0 && tasks[*n..].iter().all(|t| !t.pinned))
+}
+
 /// Whether a Start shortcut already lists a game found in a Steam library.
 pub fn same_steam_game(id: &str, name: &str, game_id: &str, game_name: &str) -> bool {
     // The shortcut and the manifest can differ in punctuation or trailing spaces.
@@ -170,6 +179,18 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn a_line_parts_pins_from_the_rest() {
+        let ids = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let (pins, windows) = (ids(&["b", "d"]), [(1, "a".to_string()), (2, "c".to_string()), (3, "b".to_string())]);
+        let mut order = ids(&["a", "b", "c", "d"]);
+        part(&mut order, &pins);
+        let t = arrange(&mut order, &pins, &windows, &[]);
+        assert_eq!((order, divide(&t)), (ids(&["b", "d", "a", "c"]), Some(2)));
+        assert_eq!((divide(&t[..2]), divide(&t[2..]), divide(&[])), (None, None, None));
+        let mixed = arrange(&mut ids(&["a", "b", "c", "d"]), &pins, &windows, &[]);
+        assert_eq!(divide(&mixed), None);
     }
     #[test]
     fn steam_shortcuts_can_have_different_titles() {

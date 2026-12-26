@@ -1297,6 +1297,15 @@ impl App {
         self.st.bars = self.screens.iter().map(|s| (s.m.id, s.m.name.clone())).collect();
         self.st.sort_sets();
         let large = self.screens.iter().any(|s| s.scale > 1.55);
+        self.icon_pixels(large);
+        self.restyle();
+        // Both take a while to answer, and the panel that shows them should open complete.
+        let _ = self.to.light.send(power::Cmd::Refresh);
+        let _ = self.to.power.send(power::Pick::Refresh);
+        Ok(())
+    }
+    /// Fetch the icons in the size they are shown in.
+    fn icon_pixels(&self, large: bool) {
         // A dock shows them larger, and larger still under the pointer.
         let px = if self.st.cfg.bar.dock != Dock::Island {
             128
@@ -1308,11 +1317,6 @@ impl App {
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
-        self.restyle();
-        // Both take a while to answer, and the panel that shows them should open complete.
-        let _ = self.to.light.send(power::Cmd::Refresh);
-        let _ = self.to.power.send(power::Pick::Refresh);
-        Ok(())
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
@@ -1479,6 +1483,9 @@ impl App {
             // of one's own is in the settings.
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
+        }
+        if st.cfg.bar.divider {
+            smooth_core::tasks::part(&mut st.order, &pins);
         }
         let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
@@ -2218,11 +2225,19 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || moved || was.bar.all_screens != now.bar.all_screens || was.bar.dock != now.bar.dock {
+        let here = self.screens.iter().all(|s| s.side == crate::overlay::Side::Here);
+        if moved && here {
+            for s in &mut self.screens {
+                let _ = s.turn(&self.st, self.motion);
+            }
+        }
+        if was.general.size != now.general.size || moved && !here || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
+            let at = self.screens.iter().find_map(|s| [Slot::Pop, Slot::Sheet].into_iter().find_map(|k| s.surface(k).filter(|s| matches!(s.what, What::Settings(_)))?.scrolled()));
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
+                self.st.resume.set(at);
                 self.open(p.what, Some(p.monitor), None);
             }
         }
@@ -2272,7 +2287,7 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
+        if was.bar.pins != now.bar.pins || was.bar.divider != now.bar.divider || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
@@ -2281,8 +2296,15 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
+        }
+        if was.bar.dock != now.bar.dock || was.bar.magnify != now.bar.magnify || was.bar.magnification != now.bar.magnification {
+            // Only the apps look different, so everything else stays as it is.
+            self.icon_pixels(self.screens.iter().any(|s| s.scale > 1.55));
+            for s in &mut self.screens {
+                let _ = s.redo_apps(&self.st, self.motion);
+            }
         }
         self.dirty = topic::ALL;
     }

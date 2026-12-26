@@ -285,7 +285,13 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// How strongly: 1 is the usual.
+    pub magnification: f32,
     pub dock: Dock,
+    /// Islands can only be dragged while moving them was asked for.
+    pub locked: bool,
+    /// Pinned apps come first, and a line parts them from the others that are open.
+    pub divider: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -491,6 +497,8 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const MAGNIFICATION_MIN: f32 = 0.2;
+    pub const MAGNIFICATION_MAX: f32 = 2.0;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -623,7 +631,10 @@ impl Default for Bar {
             icon_size: 26.0,
             sizes: BTreeMap::new(),
             magnify: true,
+            magnification: 1.0,
             dock: Dock::Island,
+            divider: true,
+            locked: false,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -768,6 +779,7 @@ impl Config {
         }
         self.bar.own.values_mut().map(|o| &mut o.order).chain([&mut self.bar.order]).for_each(Bar::complete);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.bar.magnification = if self.bar.magnification.is_finite() { self.bar.magnification.clamp(Bar::MAGNIFICATION_MIN, Bar::MAGNIFICATION_MAX) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -807,6 +819,12 @@ mod tests {
         assert_eq!(b.order, before.order, "everything is back in its place");
         b.spots.insert(Island::Pill, Spot::TopRight);
         assert_eq!((b.layout(), b.edge_of(Island::Pill), b.edge_of(Island::Apps), b.along(Island::Pill)), (None, Edge::Top, Edge::Bottom, Align::Right));
+    }
+    #[test]
+    fn magnification_stays_in_its_range() {
+        for (text, is) in [("", 1.0), ("magnification = 1.5", 1.5), ("magnification = 9.0", 2.0), ("magnification = -1.0", 0.2), ("magnification = nan", 1.0)] {
+            assert_eq!(Config::parse(&format!("[bar]\n{text}")).bar.magnification, is, "{text}");
+        }
     }
     #[test]
     fn islands_snap_to_their_sizes() {

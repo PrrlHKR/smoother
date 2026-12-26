@@ -277,35 +277,96 @@ impl Caret {
 /// How far the pointer reaches: icons near it grow. One per bar.
 pub struct Lens {
     pub props: CompositionPropertySet,
+    /// How far the first and the last of what grows reach beyond their places: `lo` and `hi`.
+    ends: CompositionPropertySet,
+}
+/// How things grow under the lens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Growth {
+    /// How far from the pointer it begins.
+    pub reach: f32,
+    /// How many times larger, right under it.
+    pub max: f32,
+    /// How much of the room of each its picture takes. The rest between them stays as wide as it is.
+    pub fill: f32,
+}
+impl Growth {
+    /// How much larger something with its middle at `c` is, as a formula.
+    fn at(self, c: &str) -> String {
+        let near = self.near(c);
+        format!("(l.k * {} * {near} * {near} * (3 - 2 * {near}))", self.max - 1.0)
+    }
+    fn near(self, c: &str) -> String {
+        format!("Max(0, 1 - Abs({c} - l.x) / {})", self.reach)
+    }
+    /// How far it goes aside for all that has grown between it and the pointer: the sum of `at` from there to here.
+    fn aside(self, c: &str) -> String {
+        let near = self.near(c);
+        let all = (self.max - 1.0) * self.reach * self.fill;
+        format!("(l.k * {all} * Clamp({c} - l.x, -1, 1) * (0.5 - {near} * {near} * {near} * (1 - {near} / 2)))")
+    }
 }
 impl Lens {
     pub fn new(gfx: &Gfx) -> Result<Lens> {
         let props = gfx.compositor.CreatePropertySet()?;
         props.InsertScalar(h!("x"), 0.0)?;
         props.InsertScalar(h!("k"), 0.0)?;
-        Ok(Lens { props })
+        let ends = gfx.compositor.CreatePropertySet()?;
+        ends.InsertScalar(h!("lo"), 0.0)?;
+        ends.InsertScalar(h!("hi"), 0.0)?;
+        Ok(Lens { props, ends })
     }
     /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times.
-    /// `aside`: how far it gives way to larger ones next to it, as a part of its width.
     /// `axis`: X in a row, Y in a column.
-    pub fn attach(&self, v: &Visual, reach: f32, max: f32, aside: f32, axis: char) -> Result<()> {
-        let c = v.Compositor()?;
-        let near = format!("Max(0, 1 - Abs(this.Target.Offset.{axis} + this.Target.Size.{axis} / 2 - l.x) / r)");
-        let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1)")))?;
-        e.SetReferenceParameter(h!("l"), &self.props)?;
-        e.SetScalarParameter(h!("r"), reach)?;
-        e.SetScalarParameter(h!("m"), max - 1.0)?;
-        v.StartAnimation(h!("Scale"), &e)?;
-        if aside > 0.0 {
-            // Growing around a point beside its middle moves it away from the pointer.
-            let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!(
-                "this.Target.Size.{axis} * (0.5 - a * Clamp((this.Target.Offset.{axis} + this.Target.Size.{axis} / 2 - l.x) / this.Target.Size.{axis}, -1, 1))"
-            )))?;
-            e.SetReferenceParameter(h!("l"), &self.props)?;
-            e.SetScalarParameter(h!("a"), aside)?;
-            v.StartAnimation(&HSTRING::from(format!("CenterPoint.{axis}")), &e)?;
+    pub fn attach(&self, v: &Visual, g: Growth, axis: char) -> Result<()> {
+        let middle = format!("(this.Target.Offset.{axis} + this.Target.Size.{axis} / 2)");
+        let grow = g.at(&middle);
+        v.StartAnimation(h!("Scale"), &self.formula(&format!("Vector3(1 + {grow}, 1 + {grow}, 1)"))?)?;
+        // This one is counted in sizes of what it lies in, and leaves the place it glides to alone.
+        let e = self.formula(&format!("{} / Max(p.Size.{axis}, 1)", g.aside(&middle)))?;
+        e.SetReferenceParameter(h!("p"), &v.Parent()?)?;
+        v.StartAnimation(&HSTRING::from(format!("RelativeOffsetAdjustment.{axis}")), &e)
+    }
+    fn formula(&self, e: &str) -> Result<ExpressionAnimation> {
+        let x = self.props.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+        x.SetReferenceParameter(h!("l"), &self.props)?;
+        x.SetReferenceParameter(h!("e"), &self.ends)?;
+        Ok(x)
+    }
+    /// What grows begins and ends with these two, by their middles, and each is `w` wide.
+    pub fn row(&self, ends: Option<(f32, f32)>, w: f32, g: Growth) -> Result<()> {
+        let Some((first, last)) = ends else {
+            put(&self.ends, h!("lo"), 0.0)?;
+            return put(&self.ends, h!("hi"), 0.0);
+        };
+        for (name, c, way) in [(h!("lo"), first, "-"), (h!("hi"), last, "")] {
+            let c = c.to_string();
+            self.ends.StartAnimation(name, &self.formula(&format!("Max(0, {way}{} + {} * {})", g.aside(&c), g.at(&c), w / 2.0))?)?;
         }
         Ok(())
+    }
+    /// How far it reaches out at the beginning, or at the end.
+    pub fn side(&self, end: bool) -> Result<ExpressionAnimation> {
+        self.formula(if end { "e.hi" } else { "e.lo" })
+    }
+    /// Something next to it makes room, up to `most`. `None`: it stays where it is.
+    pub fn push(&self, v: &Visual, end: Option<bool>, most: f32, upright: bool) -> Result<()> {
+        let by = match end {
+            Some(true) => format!("Min(e.hi, {most})"),
+            Some(false) => format!("-Min(e.lo, {most})"),
+            None => "0".into(),
+        };
+        let at = if upright { format!("0, {by}") } else { format!("{by}, 0") };
+        v.StartAnimation(h!("TransformMatrix"), &self.formula(&format!("Matrix4x4.CreateTranslation(Vector3({at}, 0))"))?)
+    }
+    /// A painted ground, `w` wide, stretches with what stands on it.
+    pub fn stretch(&self, v: &Visual, w: f32) -> Result<()> {
+        let e = format!("Matrix4x4.CreateScale(Vector3(({w} + e.lo + e.hi) / {w}, 1, 1)) * Matrix4x4.CreateTranslation(Vector3(-e.lo, 0, 0))");
+        v.StartAnimation(h!("TransformMatrix"), &self.formula(&e)?)
+    }
+    /// Something small that belongs to one of them, with its middle at `c`, goes where that goes.
+    pub fn along(&self, v: &Visual, c: f32, g: Growth, upright: bool) -> Result<()> {
+        v.StartAnimation(if upright { h!("Offset.Y") } else { h!("Offset.X") }, &self.formula(&g.aside(&c.to_string()))?)
     }
     pub fn follow(&self, x: f32) -> Result<()> {
         self.props.InsertScalar(h!("x"), x)

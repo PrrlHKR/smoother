@@ -27,7 +27,7 @@ fn free(st: &State, ctx: Ctx) -> (f32, f32, f32, f32) {
 fn inset(st: &State, monitor: isize, edge: Edge) -> f32 {
     let gap = match bar::dock(st, monitor) {
         _ if !st.bar_on(monitor).magnify || st.bar_on(monitor).edge_of(Island::Apps) != edge => 10.0,
-        Dock::Island => 16.0,
+        Dock::Island => 10.0 + 6.0 * st.cfg.bar.magnification,
         // Its icons rise higher.
         _ => bar::reach(st, monitor),
     };
@@ -90,12 +90,13 @@ fn line(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
     let here = items.iter().any(|i| i.kind == Island::Apps);
-    let n = if here { st.tasks_on(ctx.monitor).len() } else { 0 };
+    let tasks = if here { st.tasks_on(ctx.monitor) } else { vec![] };
+    let (n, pad) = (tasks.len(), bar::pad(st, ctx.monitor) * 2.0 + bar::rule(st, &tasks));
     items.retain(|i| i.kind != Island::Apps || n > 0);
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (if n > 0 { bar::pad(st, ctx.monitor) * 2.0 + bar::slot(st, ctx.monitor) } else { -GAP }, room_all - MARGIN * 2.0 - others);
-        let fit = fit_apps(n, bar::slot(st, ctx.monitor), bar::pad(st, ctx.monitor) * 2.0, room);
+        let (least, room) = (if n > 0 { pad + bar::slot(st, ctx.monitor) } else { -GAP }, room_all - MARGIN * 2.0 - others);
+        let fit = fit_apps(n, bar::slot(st, ctx.monitor), pad, room);
         if here {
             ctx.apps = fit;
         }

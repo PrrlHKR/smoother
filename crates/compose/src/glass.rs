@@ -100,6 +100,7 @@ pub struct Glass {
     pub above: ContainerVisual,
     anchor: Cell<(f32, f32)>,
     values: RefCell<[Animated; 5]>,
+    bulge: RefCell<[Animated; 5]>,
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
@@ -109,24 +110,36 @@ pub struct Glass {
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
+/// How far it bulges to the left, right, top and bottom, and how much rounder it is then.
+const BULGE: [&HSTRING; 5] = [h!("jl"), h!("jr"), h!("jt"), h!("jb"), h!("jq")];
+/// How far it is spread by what grows on it, on the same four sides.
+const SPREAD: [&HSTRING; 4] = [h!("sl"), h!("sr"), h!("st"), h!("sb")];
+
+/// A formula about the shape `g`, with words for what is seen of it.
+fn formula(c: &Compositor, props: &CompositionPropertySet, e: &str) -> Result<ExpressionAnimation> {
+    let e = e
+        .replace("ROUND", "Min(Max(g.r + g.jq, 0), Min(WIDE, HIGH) / 2)")
+        .replace("LEFT", "(g.px - g.w * g.ax - g.sl - g.jl)")
+        .replace("TOP", "(g.py - g.h * g.ay - g.st - g.jt)")
+        .replace("WIDE", "Max(g.w + g.sl + g.sr + g.jl + g.jr, 0)")
+        .replace("HIGH", "Max(g.h + g.st + g.sb + g.jt + g.jb, 0)");
+    let x = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+    x.SetReferenceParameter(h!("g"), props)?;
+    Ok(x)
+}
 
 impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&BULGE).chain(&SPREAD).chain(&[h!("ax"), h!("ay")]) {
             props.InsertScalar(n, 0.0)?;
         }
-        let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
-            let x = c.CreateExpressionAnimationWithExpression(e)?;
-            x.SetReferenceParameter(h!("g"), &props)?;
-            Ok(x)
-        };
-        const POS: &str = "Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)";
-        let pos2 = expr(&HSTRING::from(POS))?;
-        let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
-        let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
+        let expr = |e: &str| formula(c, &props, e);
+        let pos2 = expr("Vector2(LEFT, TOP)")?;
+        let pos3 = expr("Vector3(LEFT, TOP, 0)")?;
+        let size = expr("Vector2(WIDE, HIGH)")?;
+        let radius = expr("Vector2(ROUND, ROUND)")?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
         geo.StartAnimation(h!("Offset"), &pos2)?;
@@ -151,9 +164,9 @@ impl Glass {
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
+        line.StartAnimation(h!("Offset"), &expr("Vector2(LEFT + 0.5, TOP + 0.5)")?)?;
+        line.StartAnimation(h!("Size"), &expr("Vector2(Max(WIDE - 1, 0), Max(HIGH - 1, 0))")?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr("Vector2(ROUND - 0.5, ROUND - 0.5)")?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
@@ -176,6 +189,7 @@ impl Glass {
             above,
             anchor: Cell::new((0.0, 0.0)),
             values: RefCell::new([Animated::new(0.0); 5]),
+            bulge: RefCell::new([Animated::new(0.0); 5]),
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
@@ -188,17 +202,15 @@ impl Glass {
     /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
         let v = self.gfx.compositor.CreateSpriteVisual()?;
-        v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-        v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+        v.StartAnimation(h!("Offset"), &self.expr("Vector3(LEFT, TOP, 0)")?)?;
+        v.StartAnimation(h!("Size"), &self.expr("Vector2(WIDE, HIGH)")?)?;
         self.backdrop.Parent()?.Children()?.InsertAbove(&v, &self.backdrop)?;
         self.frost.replace(Some(v));
         Ok(())
     }
     /// A formula in which `g` is the shape.
-    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
-        x.SetReferenceParameter(h!("g"), &self.props)?;
-        Ok(x)
+    fn expr(&self, e: &str) -> Result<ExpressionAnimation> {
+        formula(&self.gfx.compositor, &self.props, e)
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
@@ -230,15 +242,15 @@ impl Glass {
             f.SetIsVisible(live)?;
         }
         // The wallpaper is drawn as if the sprite were the whole screen.
-        let expr = |e: &HSTRING| self.expr(e);
+        let expr = |e: &str| self.expr(e);
         if let Backdrop::Wallpaper(_) = s.backdrop {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
             self.backdrop.SetOffset(Vector3::default())?;
             self.backdrop.SetSize(self.rim.Size()?)?;
         } else {
-            self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-            self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+            self.backdrop.StartAnimation(h!("Offset"), &expr("Vector3(LEFT, TOP, 0)")?)?;
+            self.backdrop.StartAnimation(h!("Size"), &expr("Vector2(WIDE, HIGH)")?)?;
         }
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -256,8 +268,8 @@ impl Glass {
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Offset"), &expr(&format!("Vector3(LEFT - {r}, TOP - {r} + {}, 0)", (r * 0.18).round()))?)?;
+        self.shadow.StartAnimation(h!("Size"), &expr(&format!("Vector2(WIDE + {}, HIGH + {})", r * 2.0, r * 2.0))?)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
@@ -303,6 +315,27 @@ impl Glass {
                 continue;
             }
             drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?;
+        }
+        Ok(())
+    }
+    /// Pull its sides out by so many pixels, left, right, top and bottom, and make it rounder. What is on it stays.
+    pub fn bulge(&self, to: [f32; 5], spring: Option<Spring>) -> Result<()> {
+        let now = Instant::now();
+        for (i, a) in self.bulge.borrow_mut().iter_mut().enumerate() {
+            if a.target() != to[i] {
+                drive(&self.gfx.compositor, &self.props, BULGE[i], a, to[i], spring, now)?;
+            }
+        }
+        Ok(())
+    }
+    /// Let two opposite sides give way to what grows under the lens.
+    pub fn spread(&self, lens: &crate::parts::Lens, upright: bool) -> Result<()> {
+        for (i, n) in SPREAD.iter().enumerate() {
+            if (i > 1) == upright {
+                self.props.StartAnimation(n, &lens.side(i % 2 == 1)?)?;
+            } else {
+                put(&self.props, n, 0.0)?;
+            }
         }
         Ok(())
     }

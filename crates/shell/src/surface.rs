@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Growth, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -40,11 +40,12 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
-/// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
-/// The same in a dock, and how far its icons make room.
-const DOCK_GROWTH: f32 = 1.65;
-const DOCK_ASIDE: f32 = 0.6;
+/// How apps with icons `w` pixels wide grow under the pointer.
+fn growth(cx: &Cx, w: f32) -> Growth {
+    let (st, m) = (cx.st, cx.ctx.monitor);
+    let reach = if views::bar::dock(st, m) == Dock::Island { 92.0 * cx.scale } else { 3.2 * w };
+    Growth { reach, max: views::bar::growth(st, m), fill: views::bar::app_icon(st, m) / views::bar::slot(st, m) }
+}
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -471,6 +472,11 @@ impl Page {
                         d.color(cx.gfx, *col)?;
                     }
                     d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    if cx.st.cfg.bar.magnify && !cx.motion.reduced {
+                        let upright = cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps).upright();
+                        let w = (views::bar::app_icon(cx.st, cx.ctx.monitor) * k).round();
+                        cx.lens.along(&d.visual.cast()?, if upright { r.cy() } else { r.cx() }, growth(cx, w), upright)?;
+                    }
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
@@ -507,10 +513,7 @@ impl Page {
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             let v = holder.cast()?;
                             let axis = if cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps).upright() { 'Y' } else { 'X' };
-                            match views::bar::dock(cx.st, cx.ctx.monitor) {
-                                Dock::Island => cx.lens.attach(&v, 92.0 * k, GROWTH, 0.0, axis)?,
-                                _ => cx.lens.attach(&v, 3.2 * r.w, DOCK_GROWTH, DOCK_ASIDE, axis)?,
-                            }
+                            cx.lens.attach(&v, growth(cx, r.w), axis)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -843,6 +846,12 @@ impl Surface {
         s.glass.bare(views::bare(cx.st, cx.ctx.monitor, what))?;
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
+        if let (What::Settings(_), Some(b)) = (what, &mut s.page.body) {
+            // The screen was set up anew under it.
+            if let Some(at) = cx.st.resume.take() {
+                b.resume(cx, what, at)?;
+            }
+        }
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
@@ -899,6 +908,30 @@ impl Surface {
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
+    }
+    /// Tell the lens where the apps begin and end, and let the glass give way to them.
+    pub fn spread(&self, cx: &Cx) -> Result<()> {
+        let upright = cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps).upright();
+        let ends = self.ends(cx);
+        let w = (views::bar::app_icon(cx.st, cx.ctx.monitor) * cx.scale).round();
+        cx.lens.row(ends, w, growth(cx, w))?;
+        self.glass.spread(cx.lens, upright)?;
+        if views::bar::dock(cx.st, cx.ctx.monitor) == Dock::Shelf {
+            cx.lens.stretch(&self.page.chrome.visual.cast()?, self.page.size.w)?;
+        }
+        Ok(())
+    }
+    /// The middles of the first and the last app, if they grow.
+    pub fn ends(&self, cx: &Cx) -> Option<(f32, f32)> {
+        if !matches!(self.what, What::Island(Island::Apps)) || !cx.st.cfg.bar.magnify || cx.motion.reduced || cx.st.arranging {
+            return None;
+        }
+        let upright = cx.st.bar_on(cx.ctx.monitor).edge_of(Island::Apps).upright();
+        let at = self.page.sprites.values().filter(|l| l.sprite.magnify).map(|l| px(l.sprite.r, cx.scale)).map(|r| if upright { r.cy() } else { r.cx() });
+        at.fold(None, |a, x| Some(a.map_or((x, x), |(lo, hi): (f32, f32)| (lo.min(x), hi.max(x)))))
+    }
+    pub fn scrolled(&self) -> Option<f32> {
+        self.page.body.as_ref().map(|b| b.scroll)
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {

@@ -31,6 +31,7 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
+const RULE: f32 = 12.0;
 /// How wide a column of islands is.
 pub const COLUMN: f32 = 56.0;
 
@@ -87,7 +88,7 @@ pub fn dock(st: &State, m: isize) -> Dock {
         d => d,
     }
 }
-fn app_icon(st: &State, m: isize) -> f32 {
+pub fn app_icon(st: &State, m: isize) -> f32 {
     st.cfg.bar.icon_size * if dock(st, m) == Dock::Island { 1.0 } else { 1.6 }
 }
 /// The room of one app.
@@ -106,6 +107,14 @@ pub fn pad(st: &State, m: isize) -> f32 {
         Dock::Modern => 8.0,
     }
 }
+/// The room of the line between pinned and other apps, if there is one.
+pub fn rule(st: &State, tasks: &[smooth_core::tasks::Task]) -> f32 {
+    if st.cfg.bar.divider && smooth_core::tasks::divide(tasks).is_some() {
+        RULE
+    } else {
+        0.0
+    }
+}
 pub fn apps_h(st: &State, m: isize) -> f32 {
     match dock(st, m) {
         Dock::Island => H,
@@ -113,12 +122,16 @@ pub fn apps_h(st: &State, m: isize) -> f32 {
         Dock::Modern => (app_icon(st, m) + 19.0).round(),
     }
 }
+/// How many times larger an app gets under the pointer.
+pub fn growth(st: &State, m: isize) -> f32 {
+    1.0 + if dock(st, m) == Dock::Island { 0.4 } else { 0.65 } * st.cfg.bar.magnification
+}
 /// How far a name stays away from the app under the pointer, which grows.
 pub fn reach(st: &State, m: isize) -> f32 {
     if dock(st, m) == Dock::Island {
-        19.0
+        9.0 + 10.0 * st.cfg.bar.magnification
     } else {
-        app_icon(st, m) * 0.65 + 8.0
+        app_icon(st, m) * (growth(st, m) - 1.0) + 8.0
     }
 }
 
@@ -636,7 +649,27 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     gap(f);
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
-    for t in &tasks[..n] {
+    let line = smooth_core::tasks::divide(&tasks).filter(|_| st.cfg.bar.divider);
+    for (k, t) in tasks[..n].iter().enumerate() {
+        if line == Some(k) {
+            f.cell(if tall { f.h } else { RULE }, RULE, |ui, r| {
+                // As large as an icon, so that it makes room for those that grow just as they do.
+                let y = match dock {
+                    _ if tall => r.cy() - icon / 2.0,
+                    Dock::Island => r.cy() - icon / 2.0,
+                    Dock::Shelf => 0.0,
+                    Dock::Modern if over => r.bottom() - 8.0 - icon,
+                    Dock::Modern => 8.0,
+                };
+                let x = match dock {
+                    Dock::Modern if tall && right => 8.0,
+                    Dock::Modern if tall => r.right() - 8.0 - icon,
+                    _ => r.cx() - icon / 2.0,
+                };
+                let draw = Drawn::Rule(dock == Dock::Shelf, tall, c.text.alpha(0.4));
+                ui.out.sprites.push(Sprite { key: "rule".into(), r: rect(x, y, icon, icon), draw, magnify: true });
+            });
+        }
         f.cell(if tall { f.h } else { slot }, slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);

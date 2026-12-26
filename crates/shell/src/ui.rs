@@ -146,6 +146,8 @@ pub enum Drawn {
     Dot(Color),
     /// An icon that stays above the light of what it is on.
     Glyph(char, Color),
+    /// The line between two kinds of apps: dashed, and lying as it does in a column.
+    Rule(bool, bool, Color),
     /// What a shiny floor shows of an icon. As wide as the icon, and as high as the floor is deep.
     Mirror(Rc<Bitmap>),
     /// The mark of Start.
@@ -159,6 +161,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Rule(a, b, x), Drawn::Rule(d, e, y)) => a == d && b == e && x == y,
             (Drawn::Glyph(a, x), Drawn::Glyph(b, y)) => a == b && x == y,
             (Drawn::Mirror(a), Drawn::Mirror(b)) => Rc::ptr_eq(a, b),
             (Drawn::Mark, Drawn::Mark) => true,
@@ -421,6 +424,16 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Rule(dashed, lying, col) => {
+            let long = if *lying { r.w } else { r.h };
+            let at = |from: f32, len: f32| if *lying { rect(r.x + from, r.cy() - 0.75, len, 1.5) } else { rect(r.cx() - 0.75, r.y + from, 1.5, len) };
+            if *dashed {
+                let step = long / 6.0;
+                (0..6).for_each(|i| p.fill(at(i as f32 * step + step * 0.2, step * 0.6), 0.75, *col));
+            } else {
+                p.fill(at(long * 0.1, long * 0.8), 0.75, *col);
+            }
+        }
         Drawn::Glyph(g, col) => p.icon(*g, r, r.h * 0.5, *col),
         Drawn::Orb(lit) => orb(p, r, *lit),
         Drawn::Mirror(b) => p.image_mirrored(b, rect(r.x, r.y, r.w, r.w), 0.38),

@@ -12,6 +12,10 @@ Everything is under *Settings → Bar*.
 | Start button | a glass orb like the one in Windows 7, or the mark of the program |
 | Start menu | classic (two columns, *All programs*, search at the bottom), or the original tiles |
 | Folders open to the side | point at Documents, This PC and the others to look into them, as deep as you like; *All programs* can do the same |
+| Divider | pinned apps first, then a line, then the others that are open; can be switched off |
+| Magnification | how much the apps grow under the pointer, as a slider in the settings |
+| Snap points | while an island or a size handle is dragged, the places it can snap to are outlined |
+| Lock islands | in the menu of the bar and in the settings: islands then only move with "Move islands" |
 | Apps, style | an island like the others, a glass shelf that mirrors larger icons like the Dock of older Macs, or a flat modern dock |
 | Places | every island can be dragged to any edge of the screen; at the sides it stands upright; two ready-made layouts |
 | Move islands | from any island's right-click menu or Settings → Bar: every island gets a handle and a cross; ends with *Done* or after 30 seconds without a change |
